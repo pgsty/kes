@@ -315,8 +315,15 @@ func (s *Store) Close() error { return nil }
 
 // ConnectWithCredentials tries to establish a connection to an Azure KeyVault instance
 func ConnectWithCredentials(endpoint string, cred azcore.TokenCredential) (*Store, error) {
+	return connect(endpoint, cred, nil)
+}
+
+func connect(endpoint string, cred azcore.TokenCredential, transport policy.Transporter) (*Store, error) {
 	azsecretsClient, err := azsecrets.NewClient(endpoint, cred, &azsecrets.ClientOptions{
 		ClientOptions: azcore.ClientOptions{
+			// Keep the service API used by existing KES deployments across SDK upgrades.
+			APIVersion: "2025-07-01",
+			Transport:  transport,
 			Retry: policy.RetryOptions{
 				MaxRetries:    7,
 				RetryDelay:    200 * time.Millisecond,

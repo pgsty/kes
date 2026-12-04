@@ -7,11 +7,15 @@ package azure
 import (
 	"context"
 	"fmt"
+	"io"
 	"math/rand"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"testing"
 	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/fake"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 )
 
@@ -19,6 +23,36 @@ var (
 	prefix  = fmt.Sprintf("%04d-", rand.Intn(10000))
 	keyName = fmt.Sprintf("%skey", prefix)
 )
+
+func TestGetExistingKey(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if got := r.URL.Query().Get("api-version"); got != "2025-07-01" {
+			t.Errorf("Key Vault API version = %q, want 2025-07-01", got)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/secrets/key/versions":
+			_, _ = io.WriteString(w, `{"value":[
+				{"id":"https://vault.example/secrets/key/new","attributes":{"created":2}},
+				{"id":"https://vault.example/secrets/key/old","attributes":{"created":1}}
+			]}`)
+		case "/secrets/key/old":
+			_, _ = io.WriteString(w, `{"value":"original key","attributes":{"enabled":true}}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(server.Close)
+
+	store, err := connect(server.URL, &fake.TokenCredential{}, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	value, err := store.Get(t.Context(), "key")
+	if err != nil || string(value) != "original key" {
+		t.Fatalf("Get existing key = %q, %v", value, err)
+	}
+}
 
 func TestConnectWithCredentials(t *testing.T) {
 	EndPoint := os.Getenv("EndPoint")
