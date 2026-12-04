@@ -190,7 +190,7 @@ AWS Secrets Manager 后端使用 AWS SDK for Go v2，保留现有 YAML 字段和
 <a href="https://github.com/Vonng"><img src="https://silo.pgsty.com/images/contributors/Vonng.svg" width="60" height="60" alt="@Vonng" title="@Vonng — 维护 SILO、Console、mcli、公共包、发行与文档"></a>
 </p>
 
-[查看完整贡献记录](CONTRIBUTORS.md)，包括实际 PR 状态与后续采纳情况。
+[查看完整贡献记录](https://github.com/pgsty/kes/blob/master/CONTRIBUTORS.md)，包括实际 PR 状态与后续采纳情况。
 
 ## 背景
 

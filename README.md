@@ -188,7 +188,7 @@ As of **2026-10-26**, **1 contributor** is credited in this repository. Every hu
 <a href="https://github.com/Vonng"><img src="https://silo.pgsty.com/images/contributors/Vonng.svg" width="60" height="60" alt="@Vonng" title="@Vonng — Maintains SILO, Console, mcli, shared packages, releases, and documentation"></a>
 </p>
 
-[View the contribution record](CONTRIBUTORS.md), including actual PR status and work incorporated through later fixes.
+[View the contribution record](https://github.com/pgsty/kes/blob/master/CONTRIBUTORS.md), including actual PR status and work incorporated through later fixes.
 
 ## Background
 
