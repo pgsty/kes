@@ -34,6 +34,8 @@ func isolateAWS(t *testing.T) {
 		"AWS_CONTAINER_AUTHORIZATION_TOKEN", "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
 		"AWS_USE_FIPS_ENDPOINT", "AWS_USE_DUALSTACK_ENDPOINT",
 		"AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_SECRETS_MANAGER",
+		"AWS_ENDPOINT_URL_STS", "AWS_EC2_METADATA_SERVICE_ENDPOINT",
+		"AWS_MAX_ATTEMPTS",
 	} {
 		t.Setenv(name, "")
 	}
@@ -257,7 +259,15 @@ func TestSecretsManagerCredentials(t *testing.T) {
 	for _, mode := range []string{"explicit", "environment", "file", "partial", "container", "ec2"} {
 		t.Run(mode, func(t *testing.T) {
 			isolateAWS(t)
-			server := secretsServer(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) })
+			server := secretsServer(t, func(w http.ResponseWriter, r *http.Request) {
+				if mode == "partial" {
+					t.Error("incomplete credentials reached Secrets Manager")
+				}
+				if !strings.Contains(r.Header.Get("Authorization"), "Credential="+mode+"/") || r.Header.Get("X-Amz-Security-Token") != "token" {
+					t.Errorf("%s credentials did not sign the Secrets Manager request", mode)
+				}
+				_, _ = io.WriteString(w, `{"SecretString":"credential-test"}`)
+			})
 			cfg := testConfig(server.URL)
 			cfg.Login = Credentials{}
 			want := mode
@@ -318,6 +328,14 @@ func TestSecretsManagerCredentials(t *testing.T) {
 				}
 			} else if err != nil || got.AccessKeyID != want || got.SecretAccessKey != "secret" || got.SessionToken != "token" {
 				t.Fatalf("credential chain selected the wrong identity for %s: %v", mode, err)
+			}
+			value, err := store.Get(context.Background(), "key")
+			if mode == "partial" {
+				if err == nil || !strings.Contains(err.Error(), "static credentials are empty") {
+					t.Fatalf("incomplete credentials did not fail the real request: %v", err)
+				}
+			} else if err != nil || string(value) != "credential-test" {
+				t.Fatalf("credential-backed Get: %q, %v", value, err)
 			}
 		})
 	}
