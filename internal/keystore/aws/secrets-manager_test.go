@@ -27,13 +27,15 @@ import (
 func isolateAWS(t *testing.T) {
 	t.Helper()
 	for _, name := range []string{
-		"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+		"AWS_ACCESS_KEY_ID", "AWS_ACCESS_KEY", "AWS_SECRET_ACCESS_KEY", "AWS_SECRET_KEY", "AWS_SESSION_TOKEN",
 		"AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION",
 		"AWS_WEB_IDENTITY_TOKEN_FILE", "AWS_ROLE_ARN", "AWS_ROLE_SESSION_NAME",
 		"AWS_CONTAINER_CREDENTIALS_FULL_URI", "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
 		"AWS_CONTAINER_AUTHORIZATION_TOKEN", "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
 		"AWS_USE_FIPS_ENDPOINT", "AWS_USE_DUALSTACK_ENDPOINT",
 		"AWS_ENDPOINT_URL", "AWS_ENDPOINT_URL_SECRETS_MANAGER",
+		"AWS_ENDPOINT_URL_STS", "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS", "AWS_EC2_METADATA_SERVICE_ENDPOINT",
+		"AWS_MAX_ATTEMPTS",
 	} {
 		t.Setenv(name, "")
 	}
@@ -257,7 +259,15 @@ func TestSecretsManagerCredentials(t *testing.T) {
 	for _, mode := range []string{"explicit", "environment", "file", "partial", "container", "ec2"} {
 		t.Run(mode, func(t *testing.T) {
 			isolateAWS(t)
-			server := secretsServer(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) })
+			server := secretsServer(t, func(w http.ResponseWriter, r *http.Request) {
+				if mode == "partial" {
+					t.Error("incomplete credentials reached Secrets Manager")
+				}
+				if !strings.Contains(r.Header.Get("Authorization"), "Credential="+mode+"/") || r.Header.Get("X-Amz-Security-Token") != "token" {
+					t.Errorf("%s credentials did not sign the Secrets Manager request", mode)
+				}
+				_, _ = io.WriteString(w, `{"SecretString":"credential-test"}`)
+			})
 			cfg := testConfig(server.URL)
 			cfg.Login = Credentials{}
 			want := mode
@@ -318,6 +328,14 @@ func TestSecretsManagerCredentials(t *testing.T) {
 				}
 			} else if err != nil || got.AccessKeyID != want || got.SecretAccessKey != "secret" || got.SessionToken != "token" {
 				t.Fatalf("credential chain selected the wrong identity for %s: %v", mode, err)
+			}
+			value, err := store.Get(context.Background(), "key")
+			if mode == "partial" {
+				if err == nil || !strings.Contains(err.Error(), "static credentials are empty") {
+					t.Fatalf("incomplete credentials did not fail the real request: %v", err)
+				}
+			} else if err != nil || string(value) != "credential-test" {
+				t.Fatalf("credential-backed Get: %q, %v", value, err)
 			}
 		})
 	}
