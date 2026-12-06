@@ -24,13 +24,13 @@
 > [!IMPORTANT]
 > **PGSTY KES** is an independent, community-maintained fork of the open-source [MinIO KES](https://github.com/minio/kes), maintained in [`pgsty/kes`](https://github.com/pgsty/kes) for the SILO ecosystem. It is not affiliated with, endorsed by, or sponsored by MinIO, Inc. References to MinIO identify the upstream project, its authors or compatibility identifiers.
 
-## Release 20261026000000
+## Release 20261207000000
 
-**[20261026000000.0.0](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-10-26T00-00-00Z)** is the current PGSTY KES release. The Git and container tag is `RELEASE.2026-10-26T00-00-00Z`; the package version is `20261026000000.0.0`, following SILO and mcli.
+**[20261207000000.0.0](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-12-07T00-00-00Z)** is the current PGSTY KES release. The Git and container tag is `RELEASE.2026-12-07T00-00-00Z`; the package version is `20261207000000.0.0`, following SILO and mcli.
 
-This release builds with Go 1.27.3 and carries the coordinated cloud-dependency maintenance since 20261018. It preserves the KES API, configuration and stored keys. Upgrade and rollback tests cover SILO with OpenBao KV v2 and the Moto Secrets Manager emulator. See the [GitHub release](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-10-26T00-00-00Z) and the [coordinated bilingual release notes](https://silo.pgsty.com/blog/release/silo-20261026/#kes) for changes and validation scope.
+This release builds with Go 1.27.4, refreshes Go and cloud keystore dependencies alongside updated UBI 9.8 build and runtime images, packages releases with GoReleaser 2.20.4, and extends isolated AWS Secrets Manager credential, endpoint, and retry coverage. It preserves the KES API, configuration and stored keys. Upgrade and rollback tests cover SILO with OpenBao KV v2 and the Moto Secrets Manager emulator. See the [GitHub release](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-12-07T00-00-00Z) and the [bilingual release notes](https://silo.pgsty.com/release/kes-20261207/) for changes and validation scope.
 
-Full release notes: [English](https://silo.pgsty.com/blog/release/silo-20261026/#kes) · [中文](https://silo.pgsty.com/zh/blog/release/silo-20261026/#kes). See the [SILO–KES–OpenBao design](https://silo.pgsty.com/blog/design/kes-openbao/) and [download page](https://silo.pgsty.com/download/#kes). KES is independently released; it is optional and is not embedded in the SILO Server.
+Full release notes: [English](https://silo.pgsty.com/release/kes-20261207/) · [中文](https://silo.pgsty.com/zh/release/kes-20261207/). See the [SILO–KES–OpenBao design](https://silo.pgsty.com/blog/design/kes-openbao/) and [download page](https://silo.pgsty.com/download/#kes). KES is independently released; it is optional and is not embedded in the SILO Server.
 
 <a id="what-is-kes"></a>
 
@@ -98,8 +98,8 @@ Download a versioned artifact from [GitHub Releases](https://github.com/pgsty/ke
 For example, download and verify the Linux amd64 archive:
 
 ```bash
-tag=RELEASE.2026-10-26T00-00-00Z
-version=20261026000000.0.0
+tag=RELEASE.2026-12-07T00-00-00Z
+version=20261207000000.0.0
 archive="kes_${version}_linux_amd64.tar.gz"
 base="https://github.com/pgsty/kes/releases/download/${tag}"
 curl -fLO "${base}/${archive}"
@@ -112,10 +112,10 @@ tar -xzf "${archive}" kes
 For containers, pin the version in deployments:
 
 ```bash
-docker run --rm pgsty/kes:RELEASE.2026-10-26T00-00-00Z --version
+docker run --rm pgsty/kes:RELEASE.2026-12-07T00-00-00Z --version
 docker run -d --name kes -p 7373:7373 \
   -v "$PWD/config:/etc/kes:ro" \
-  pgsty/kes:RELEASE.2026-10-26T00-00-00Z \
+  pgsty/kes:RELEASE.2026-12-07T00-00-00Z \
   server --config /etc/kes/server-config.yaml
 ```
 

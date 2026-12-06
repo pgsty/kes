@@ -24,15 +24,15 @@
 > [!IMPORTANT]
 > **PGSTY KES** 是面向 SILO 生态、在 [`pgsty/kes`](https://github.com/pgsty/kes) 独立维护的开源 [MinIO KES](https://github.com/minio/kes) 社区分支。本项目与 MinIO, Inc. 不存在隶属、背书或赞助关系；文中使用 “MinIO” 仅用于说明上游项目、原作者及兼容性标识。
 
-## 版本 20261026000000
+## 版本 20261207000000
 
-**[20261026000000.0.0](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-10-26T00-00-00Z)** 是当前 PGSTY KES 发行版。Git 与容器标签为 `RELEASE.2026-10-26T00-00-00Z`，软件包版本为 `20261026000000.0.0`，与 SILO、mcli 的命名规则一致。
+**[20261207000000.0.0](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-12-07T00-00-00Z)** 是当前 PGSTY KES 发行版。Git 与容器标签为 `RELEASE.2026-12-07T00-00-00Z`，软件包版本为 `20261207000000.0.0`，与 SILO、mcli 的命名规则一致。
 
-本版使用 Go 1.27.3 构建，包含自 20261018 以来的云依赖维护，并保留 KES API、配置与已存密钥。升级和回滚测试覆盖 SILO 搭配 OpenBao KV v2，以及 Moto Secrets Manager 模拟器。具体变更与验收范围见 [GitHub 发行页](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-10-26T00-00-00Z) 和[联合双语发布说明](https://silo.pgsty.com/zh/blog/release/silo-20261026/#kes)。
+本版使用 Go 1.27.4 构建，升级 Go 与云端密钥存储依赖，刷新 UBI 9.8 构建与运行基础镜像，采用 GoReleaser 2.20.4 打包发布制品，并扩展了 AWS Secrets Manager 凭据选择、端点配置与重试的隔离回归测试，同时完整保留 KES API、配置与已存密钥。升级和回滚测试覆盖 SILO 搭配 OpenBao KV v2，以及 Moto Secrets Manager 模拟器。具体变更与验收范围见 [GitHub 发行页](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-12-07T00-00-00Z) 和[双语发布说明](https://silo.pgsty.com/zh/release/kes-20261207/)。
 
 <a id="overview"></a>
 
-完整发布说明：[中文](https://silo.pgsty.com/zh/blog/release/silo-20261026/#kes) · [English](https://silo.pgsty.com/blog/release/silo-20261026/#kes)。另见 [SILO—KES—OpenBao 设计](https://silo.pgsty.com/zh/blog/design/kes-openbao/)与[下载页](https://silo.pgsty.com/zh/download/#kes)。KES 按需独立发布和部署，不嵌入 SILO Server。
+完整发布说明：[中文](https://silo.pgsty.com/zh/release/kes-20261207/) · [English](https://silo.pgsty.com/release/kes-20261207/)。另见 [SILO—KES—OpenBao 设计](https://silo.pgsty.com/zh/blog/design/kes-openbao/)与[下载页](https://silo.pgsty.com/zh/download/#kes)。KES 按需独立发布和部署，不嵌入 SILO Server。
 
 ## 概述
 
@@ -102,8 +102,8 @@ DEK 响应包含用于加密数据的明文密钥，以及应与数据一起保�
 例如，下载并校验 Linux amd64 压缩包：
 
 ```bash
-tag=RELEASE.2026-10-26T00-00-00Z
-version=20261026000000.0.0
+tag=RELEASE.2026-12-07T00-00-00Z
+version=20261207000000.0.0
 archive="kes_${version}_linux_amd64.tar.gz"
 base="https://github.com/pgsty/kes/releases/download/${tag}"
 curl -fLO "${base}/${archive}"
@@ -116,10 +116,10 @@ tar -xzf "${archive}" kes
 使用容器部署时，固定版本标签：
 
 ```bash
-docker run --rm pgsty/kes:RELEASE.2026-10-26T00-00-00Z --version
+docker run --rm pgsty/kes:RELEASE.2026-12-07T00-00-00Z --version
 docker run -d --name kes -p 7373:7373 \
   -v "$PWD/config:/etc/kes:ro" \
-  pgsty/kes:RELEASE.2026-10-26T00-00-00Z \
+  pgsty/kes:RELEASE.2026-12-07T00-00-00Z \
   server --config /etc/kes/server-config.yaml
 ```
 
