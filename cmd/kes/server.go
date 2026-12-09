@@ -392,7 +392,7 @@ func startDevServer(addr string) error {
 }
 
 // configureCache sets default values for each cache config option
-// as documented in: https://github.com/pgsty/kes/blob/master/server-config.yaml
+// as documented in: https://github.com/pgsty/kes/blob/main/server-config.yaml
 func configureCache(c *kes.CacheConfig) *kes.CacheConfig {
 	if c == nil {
 		c = &kes.CacheConfig{}

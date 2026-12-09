@@ -4,5 +4,5 @@ contact_links:
     url: https://github.com/pgsty/kes#docs
     about: Configuration, CLI help and SILO integration for this fork.
   - name: Report a Vulnerability
-    url: https://github.com/pgsty/kes/blob/master/SECURITY.md
+    url: https://github.com/pgsty/kes/blob/main/SECURITY.md
     about: Please report vulnerabilities privately using the maintainer contact in this policy.

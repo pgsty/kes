@@ -29,7 +29,7 @@ expect_failure() {
 # run <path> <conclusion> [event] [branch] [sha] [run_number] [status]
 run() {
   local path="$1" conclusion="$2"
-  local event="${3:-push}" branch="${4:-master}" sha="${5:-${commit}}"
+  local event="${3:-push}" branch="${4:-main}" sha="${5:-${commit}}"
   local number="${6:-1}" status="${7:-completed}"
   local conclusion_json="\"${conclusion}\""
   [ "${conclusion}" = "null" ] && conclusion_json=null
@@ -46,29 +46,29 @@ all_green() {
   printf '[%s,%s,%s,%s]\n' "${go_ok}" "${compat_ok}" "${vuln_ok}" "${release_ok}" >"${fixture}"
 }
 
-# Baseline: all four green on a push to master.
+# Baseline: all four green on a push to main.
 all_green
 expect_success "${commit}" "${fixture}"
 grep -qF "Required workflows are green for ${commit}." "${stdout_file}"
 
 # A manual dispatch is not evidence: it can be run from any ref.
 printf '[%s,%s,%s,%s]\n' \
-  "$(run .github/workflows/go.yml success workflow_dispatch master)" \
+  "$(run .github/workflows/go.yml success workflow_dispatch main)" \
   "${compat_ok}" "${vuln_ok}" "${release_ok}" >"${fixture}"
 expect_failure "${commit}" "${fixture}"
 grep -qF "no qualifying run" "${stderr_file}"
 
 # A re-run that finally succeeded is enough; the earlier failure is history.
 printf '[%s,%s,%s,%s,%s]\n' \
-  "$(run .github/workflows/go.yml failure push master "${commit}" 1)" \
-  "$(run .github/workflows/go.yml success push master "${commit}" 2)" \
+  "$(run .github/workflows/go.yml failure push main "${commit}" 1)" \
+  "$(run .github/workflows/go.yml success push main "${commit}" 2)" \
   "${compat_ok}" "${vuln_ok}" "${release_ok}" >"${fixture}"
 expect_success "${commit}" "${fixture}"
 
 # ...but a LATER failure must not be papered over by an earlier success.
 printf '[%s,%s,%s,%s,%s]\n' \
-  "$(run .github/workflows/go.yml success push master "${commit}" 1)" \
-  "$(run .github/workflows/go.yml failure push master "${commit}" 2)" \
+  "$(run .github/workflows/go.yml success push main "${commit}" 1)" \
+  "$(run .github/workflows/go.yml failure push main "${commit}" 2)" \
   "${compat_ok}" "${vuln_ok}" "${release_ok}" >"${fixture}"
 expect_failure "${commit}" "${fixture}"
 grep -qF "Required workflow .github/workflows/go.yml did not succeed" "${stderr_file}"
@@ -86,15 +86,15 @@ printf '[%s,%s,%s,%s]\n' \
 expect_failure "${commit}" "${fixture}"
 grep -qF "no qualifying run" "${stderr_file}"
 
-# A push run on some other branch is not evidence that master accepted it.
+# A push to the former default branch does not validate the main branch.
 printf '[%s,%s,%s,%s]\n' \
-  "$(run .github/workflows/go.yml success push feature)" "${compat_ok}" "${vuln_ok}" "${release_ok}" >"${fixture}"
+  "$(run .github/workflows/go.yml success push master)" "${compat_ok}" "${vuln_ok}" "${release_ok}" >"${fixture}"
 expect_failure "${commit}" "${fixture}"
 grep -qF "no qualifying run" "${stderr_file}"
 
 # A run reporting a different head_sha must be ignored.
 printf '[%s,%s,%s,%s]\n' \
-  "$(run .github/workflows/go.yml success push master "${other_commit}")" "${compat_ok}" "${vuln_ok}" "${release_ok}" >"${fixture}"
+  "$(run .github/workflows/go.yml success push main "${other_commit}")" "${compat_ok}" "${vuln_ok}" "${release_ok}" >"${fixture}"
 expect_failure "${commit}" "${fixture}"
 grep -qF "no qualifying run" "${stderr_file}"
 
@@ -105,7 +105,7 @@ grep -qF "Required workflow .github/workflows/vulncheck.yml has no qualifying ru
 
 # Still running.
 printf '[%s,%s,%s]\n' "${go_ok}" "${compat_ok}" \
-  "$(run .github/workflows/vulncheck.yml null push master "${commit}" 1 in_progress)" >"${fixture}"
+  "$(run .github/workflows/vulncheck.yml null push main "${commit}" 1 in_progress)" >"${fixture}"
 expect_failure "${commit}" "${fixture}"
 grep -qF "(in_progress)" "${stderr_file}"
 

@@ -176,7 +176,7 @@ AWS Secrets Manager 后端使用 AWS SDK for Go v2，保留现有 YAML 字段和
 
 ## 安全与贡献
 
-请按照 [SECURITY.md](SECURITY.md) 私密报告漏洞。修复在 `master` 分支开发，升级说明通过本仓库的[安全公告](https://github.com/pgsty/kes/security/advisories)与发行说明提供。
+请按照 [SECURITY.md](SECURITY.md) 私密报告漏洞。修复在 `main` 分支开发，升级说明通过本仓库的[安全公告](https://github.com/pgsty/kes/security/advisories)与发行说明提供。
 
 贡献沿用项目的 AGPLv3 许可证，无需签署 CLA 或转让著作权。提交时使用 `git commit -s` 进行 DCO 签署，详见 [CONTRIBUTING.md](CONTRIBUTING.md)。感谢上游 KES 原作者，以及为本分支提交修复、集成工作与问题报告的贡献者。
 
@@ -191,7 +191,7 @@ AWS Secrets Manager 后端使用 AWS SDK for Go v2，保留现有 YAML 字段和
 <a href="https://github.com/bagutzu"><img src="https://silo.pgsty.com/images/contributors/bagutzu.svg" width="60" height="60" alt="@bagutzu" title="@bagutzu — 更新 KES 构建与容器镜像，并添加 OpenBao、Vault 和 SILO 集成测试"></a>
 </p>
 
-[认领贡献者卡片](https://silo.pgsty.com/zh/about/contributors/) · [查看完整贡献记录](https://github.com/pgsty/kes/blob/master/CONTRIBUTORS.md)
+[认领贡献者卡片](https://silo.pgsty.com/zh/about/contributors/) · [查看完整贡献记录](https://github.com/pgsty/kes/blob/main/CONTRIBUTORS.md)
 
 ## 背景
 

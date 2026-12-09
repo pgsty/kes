@@ -104,7 +104,7 @@ jobs:
           set -euo pipefail
           buildscripts/verify-release-tag.sh "${RELEASE_TAG}"
 
-      - name: Check release commit is the tip of master with green CI
+      - name: Check release commit is the tip of main with green CI
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |

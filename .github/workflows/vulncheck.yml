@@ -2,10 +2,10 @@ name: VulnCheck
 on:
   pull_request:
     branches:
-      - master
+      - main
   push:
     branches:
-      - master
+      - main
   # A fork of an archived upstream can go weeks without a commit. Without a
   # schedule, a vulnerability disclosed against a pinned dependency would not
   # surface until someone happened to open a pull request.

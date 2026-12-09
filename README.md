@@ -174,7 +174,7 @@ For `insufficient permissions`, check the identity and matching API paths in the
 
 ## Security & Contributing
 
-Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Fixes are developed on `master`, with upgrade guidance in this repository's [security advisories](https://github.com/pgsty/kes/security/advisories) and release notes.
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md). Fixes are developed on `main`, with upgrade guidance in this repository's [security advisories](https://github.com/pgsty/kes/security/advisories) and release notes.
 
 Contributions use the project's AGPLv3 license, with no CLA or copyright assignment. Sign off commits with `git commit -s`; see [CONTRIBUTING.md](CONTRIBUTING.md). We credit the upstream KES authors and everyone contributing fixes, integration work and reports to this fork.
 
@@ -189,7 +189,7 @@ As of **2026-12-01**, **2 contributors** are credited in this repository. The ro
 <a href="https://github.com/bagutzu"><img src="https://silo.pgsty.com/images/contributors/bagutzu.svg" width="60" height="60" alt="@bagutzu" title="@bagutzu — Updated KES builds and the container image and added OpenBao, Vault and SILO integration tests"></a>
 </p>
 
-[Claim a contributor card](https://silo.pgsty.com/about/contributors/) · [View the contribution record](https://github.com/pgsty/kes/blob/master/CONTRIBUTORS.md)
+[Claim a contributor card](https://silo.pgsty.com/about/contributors/) · [View the contribution record](https://github.com/pgsty/kes/blob/main/CONTRIBUTORS.md)
 
 ## Background
 

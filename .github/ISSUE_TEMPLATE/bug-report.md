@@ -7,7 +7,7 @@ assignees: ''
 
 ---
 
-Please report vulnerabilities privately as described in [SECURITY.md](https://github.com/pgsty/kes/blob/master/SECURITY.md).
+Please report vulnerabilities privately as described in [SECURITY.md](https://github.com/pgsty/kes/blob/main/SECURITY.md).
 
 #### Bug description
 <!--

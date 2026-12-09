@@ -5,7 +5,7 @@ Security reports for this fork are handled by PGSTY maintainers.
 
 ## Supported Versions
 
-Security fixes are developed on `master` and included in the next
+Security fixes are developed on `main` and included in the next
 [PGSTY KES release](https://github.com/pgsty/kes/releases).
 Only the latest PGSTY release is maintained; historical upstream releases
 are retained as migration references, not supported releases of this fork.

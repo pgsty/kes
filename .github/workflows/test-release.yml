@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - master
+      - main
   pull_request:
     branches:
-      - master
+      - main
 
 # Unfiltered on purpose: this workflow is required evidence for a release
-# commit (check-release-commit.sh) and a required check on master, and a check
+# commit (check-release-commit.sh) and a required check on main, and a check
 # that only sometimes runs would leave pull requests pending forever.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}

@@ -7,7 +7,7 @@ publishes a release or an image.
 
 ## Continuous integration
 
-All four workflows run on pull requests and pushes to `master`:
+All four workflows run on pull requests and pushes to `main`:
 
 - **Go**: branding and attribution checks, build, vet, lint, and unit tests
   on Linux, macOS and Windows.
@@ -25,7 +25,7 @@ All four workflows run on pull requests and pushes to `master`:
   metadata and binary digest checks, provenance stamps, release guard tests,
   and a container build/run without pushing.
 
-The release gate requires successful push runs for the exact tip of `master`.
+The release gate requires successful push runs for the exact tip of `main`.
 A PR merge-ref run or a manual dispatch does not satisfy that gate.
 
 To run the AWS fixture locally with Docker (Linux host networking or macOS
@@ -94,7 +94,7 @@ private directory outside the checkout when retaining signing evidence.
 
 ## Prepare and publish a release
 
-1. Merge the reviewed change into `master` and wait for all four workflows.
+1. Merge the reviewed change into `main` and wait for all four workflows.
 2. Choose a UTC `RELEASE.YYYY-MM-DDTHH-MM-SSZ` tag for that exact commit.
    Create an annotated, signed tag with the configured signing key, then push
    it only when release preparation is authorized.
