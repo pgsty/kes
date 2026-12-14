@@ -415,15 +415,10 @@ func (s *Store) Get(ctx context.Context, name string) ([]byte, error) {
 // or when there are no (more) keys starting with the prefix, the
 // returned prefix is empty.
 func (s *Store) List(ctx context.Context, prefix string, n int) ([]string, string, error) {
-	var (
-		names []string
-		start = prefix
-	)
+	var names []string
+	seen := make(map[string]bool)
 	for {
-		reqURL := endpoint(s.config.Endpoint, "/crypto/v1/keys") + "?sort=name:asc&limit=100"
-		if start != "" {
-			reqURL += "&start=" + start
-		}
+		reqURL := fmt.Sprintf("%s?sort=name:asc&limit=100&offset=%d", endpoint(s.config.Endpoint, "/crypto/v1/keys"), len(names))
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 		if err != nil {
 			return nil, "", fmt.Errorf("fortanix: failed to list keys: %v", err)
@@ -438,17 +433,26 @@ func (s *Store) List(ctx context.Context, prefix string, n int) ([]string, strin
 			return nil, "", fmt.Errorf("fortanix: failed to list keys: %v", err)
 		}
 
+		if err := parseErrorResponse(resp); err != nil {
+			return nil, "", err
+		}
 		type Response struct {
 			Name string `json:"name"`
 		}
 		var keys []Response
-		if err := json.NewDecoder(mem.LimitReader(resp.Body, 10*mem.MB)).Decode(&keys); err != nil {
+		err = json.NewDecoder(mem.LimitReader(resp.Body, 10*mem.MB)).Decode(&keys)
+		xhttp.DrainBody(resp.Body)
+		if err != nil {
 			return nil, "", fmt.Errorf("fortanix: failed to list keys: failed to parse server response: %v", err)
 		}
 		if len(keys) == 0 {
 			break
 		}
 		for _, k := range keys {
+			if seen[k.Name] {
+				return nil, "", errors.New("fortanix: repeated key in paginated response")
+			}
+			seen[k.Name] = true
 			names = append(names, k.Name)
 		}
 	}

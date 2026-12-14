@@ -299,9 +299,8 @@ func (s *Store) List(ctx context.Context, prefix string, n int) ([]string, strin
 
 	const limit = 200 // We limit a listing page to 200. This an arbitrary but reasonable value.
 	var (
-		skip     uint64 // Keep track of the items processed so far and skip them.
-		response Response
-		names    []string
+		skip  uint64 // Keep track of the items processed so far and skip them.
+		names []string
 	)
 	for {
 		// We have to tell KeySecure how many items we want to process per page and how many
@@ -320,9 +319,9 @@ func (s *Store) List(ctx context.Context, prefix string, n int) ([]string, strin
 		if err != nil {
 			return nil, "", err
 		}
-		defer xhttp.DrainBody(resp.Body)
 
 		if resp.StatusCode != http.StatusOK {
+			defer xhttp.DrainBody(resp.Body)
 			response, err := parseServerError(resp)
 			if err != nil {
 				return nil, "", fmt.Errorf("gemalto: %s: failed to parse server response: %v", resp.Status, err)
@@ -332,7 +331,10 @@ func (s *Store) List(ctx context.Context, prefix string, n int) ([]string, strin
 		}
 
 		const MaxBody = 32 * mem.MiB // A page should not be larger than 32 MiB.
-		if err := json.NewDecoder(mem.LimitReader(resp.Body, MaxBody)).Decode(&response); err != nil {
+		var response Response
+		err = json.NewDecoder(mem.LimitReader(resp.Body, MaxBody)).Decode(&response)
+		xhttp.DrainBody(resp.Body)
+		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return nil, "", err
 			}
@@ -351,8 +353,11 @@ func (s *Store) List(ctx context.Context, prefix string, n int) ([]string, strin
 		}
 
 		skip += uint64(len(response.Resources))
-		if response.Skip >= response.Total { // Stop once we've reached the end of the listing.
+		if skip >= response.Total {
 			break
+		}
+		if len(response.Resources) == 0 {
+			return nil, "", errors.New("gemalto: empty page before end of listing")
 		}
 	}
 	return keystore.List(names, prefix, n)

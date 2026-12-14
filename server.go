@@ -730,17 +730,22 @@ func (s *Server) describeKey(resp *api.Response, req *api.Request) {
 }
 
 func (s *Server) listKeys(resp *api.Response, req *api.Request) {
+	prefix := strings.TrimSuffix(req.Resource, "*")
+	cursor := prefix
 	if !validPattern(req.Resource) {
-		resp.Failf(http.StatusBadRequest, "listing pattern '%s' is empty, too long or is invalid", req.Resource)
-		return
+		// A continuation carries the original literal prefix and the
+		// first name of this page. Check both before consulting the store.
+		cursor = req.Resource
+		var start string
+		var err error
+		prefix, start, err = keystore.ListStart(cursor)
+		if err != nil || start == prefix || !validPattern(prefix+"*") || !validName(start) {
+			resp.Fail(http.StatusBadRequest, "invalid key listing pattern or cursor")
+			return
+		}
 	}
 
-	prefix := req.Resource
-	if prefix == "*" {
-		prefix = ""
-	}
-
-	names, prefix, err := s.state.Load().Keys.List(req.Context(), prefix, -1)
+	names, next, err := s.state.Load().Keys.List(req.Context(), prefix, cursor)
 	if err != nil {
 		if err, ok := api.IsError(err); ok {
 			resp.Failr(err)
@@ -749,11 +754,12 @@ func (s *Server) listKeys(resp *api.Response, req *api.Request) {
 
 		s.state.Load().Log.ErrorContext(req.Context(), err.Error(), "req", req)
 		resp.Fail(http.StatusBadGateway, "failed to list keys")
+		return
 	}
 
 	api.ReplyWith(resp, http.StatusOK, api.ListKeysResponse{
 		Names:      names,
-		ContinueAt: prefix,
+		ContinueAt: next,
 	})
 }
 

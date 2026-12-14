@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"time"
 
@@ -48,16 +47,10 @@ type KeyStore interface {
 	// kes.ErrKeyNotFound if no such entry exits.
 	Get(ctx context.Context, name string) ([]byte, error)
 
-	// List returns the first n key names, that start with the given
-	// prefix, and the next prefix from which the listing should
-	// continue.
-	//
-	// It returns all keys with the prefix if n < 0 and less than n
-	// names if n is greater than the number of keys with the prefix.
-	//
-	// An empty prefix matches any key name. At the end of the listing
-	// or when there are no (more) keys starting with the prefix, the
-	// returned prefix is empty.
+	// List returns names matching prefix in lexicographic order. If n < 0,
+	// return all matches and no continuation. If n == 0, use a default
+	// page size. For a partial result, pass the returned opaque cursor as
+	// the next prefix. An empty initial prefix matches every name.
 	List(ctx context.Context, prefix string, n int) ([]string, string, error)
 }
 
@@ -115,46 +108,9 @@ func (ks *MemKeyStore) Get(_ context.Context, name string) ([]byte, error) {
 	return nil, kes.ErrKeyNotFound
 }
 
-// List returns the first n key names that start with the given
-// prefix and the next prefix from which to continue the listing.
-//
-// It returns all keys with the prefix if n < 0 and less than n
-// names if n is grater than the number of keys with the prefix.
-//
-// An empty prefix matches any key name. At the end of the listing
-// or when there are no (more) keys starting with the prefix, the
-// returned prefix is empty.
-//
-// List never returns an error.
+// List implements KeyStore.List.
 func (ks *MemKeyStore) List(_ context.Context, prefix string, n int) ([]string, string, error) {
-	if n == 0 {
-		return []string{}, prefix, nil
-	}
-
-	keys := ks.keys.Keys()
-	slices.Sort(keys)
-
-	if prefix == "" {
-		if n < 0 || n >= len(keys) {
-			return keys, "", nil
-		}
-		return keys[:n], keys[n], nil
-	}
-
-	i := slices.IndexFunc(keys, func(key string) bool { return strings.HasPrefix(key, prefix) })
-	if i < 0 {
-		return []string{}, "", nil
-	}
-
-	for j, key := range keys[i:] {
-		if !strings.HasPrefix(key, prefix) {
-			return keys[i : i+j], "", nil
-		}
-		if n > 0 && j == n {
-			return keys[i : i+j], key, nil
-		}
-	}
-	return keys[i:], "", nil
+	return keystore.List(ks.keys.Keys(), prefix, n)
 }
 
 // Close does nothing and returns no error.
@@ -336,17 +292,17 @@ func (c *keyCache) Get(ctx context.Context, name string) (crypto.KeyVersion, err
 	return entry.Key, nil
 }
 
-// List returns the first n key names, that start with the given prefix,
-// and the next prefix from which the listing should continue.
-//
-// It returns all keys with the prefix if n < 0 and less then n
-// names if n is greater than the number of keys with the prefix.
-//
-// An empty prefix matches any key name. At the end of the listing
-// or when there are no (more) keys starting with the prefix, the
-// returned prefix is empty.
-func (c *keyCache) List(ctx context.Context, prefix string, n int) ([]string, string, error) {
-	return c.store.List(ctx, prefix, n)
+// List keeps the wire cursor independent of store-specific page tokens.
+// Store implementations need only honor the documented all-matches mode.
+func (c *keyCache) List(ctx context.Context, prefix, cursor string) ([]string, string, error) {
+	names, next, err := c.store.List(ctx, prefix, -1)
+	if err != nil {
+		return nil, "", err
+	}
+	if next != "" {
+		return nil, "", errors.New("keystore returned an incomplete key listing")
+	}
+	return keystore.List(names, cursor, keystore.PageSize)
 }
 
 // Close stops the cache's background garbage collector and

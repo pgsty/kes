@@ -5,50 +5,57 @@
 package keystore
 
 import (
+	"encoding/base64"
 	"errors"
 	"slices"
 	"strings"
 )
 
-// List sorts the names lexicographically and returns the
-// first n, if n > 0, names that match the given prefix.
-// If n <= 0, List limits the returned slice to a reasonable
-// default. If len(names) is greater than n then List returns
-// the next name from which to continue.
-func List(names []string, prefix string, n int) ([]string, string, error) {
-	const N = 1024
+// PageSize bounds HTTP listings, independent of the store's all-keys mode.
+const PageSize = 1024
 
+// ListStart decodes the filter and the inclusive lower bound of a listing.
+// A continuation retains the literal prefix for path-scoped policies. Only
+// the suffix is encoded, so a cursor cannot move outside its prefix. The
+// separator is outside the KES name alphabet and survives SDK path escaping.
+func ListStart(cursor string) (prefix, start string, err error) {
+	prefix, suffix, ok := strings.Cut(cursor, "~")
+	if !ok {
+		return prefix, prefix, nil
+	}
+	rest, err := base64.RawURLEncoding.Strict().DecodeString(suffix)
+	if err != nil || len(rest) == 0 {
+		return "", "", errors.New("invalid key listing cursor")
+	}
+	return prefix, prefix + string(rest), nil
+}
+
+// List sorts names in place. The first call takes a prefix, subsequent
+// calls take the returned opaque cursor. A negative limit means all matches.
+func List(names []string, cursor string, n int) ([]string, string, error) {
+	prefix, start, err := ListStart(cursor)
+	if err != nil {
+		return nil, "", err
+	}
+	if n == 0 {
+		n = PageSize
+	}
 	slices.Sort(names)
-	if prefix != "" {
-		i := slices.IndexFunc(names, func(name string) bool {
-			return strings.HasPrefix(name, prefix)
-		})
-		if i < 0 {
-			return []string{}, "", nil
+	i, _ := slices.BinarySearch(names, start)
+	names = names[i:]
+	for j, name := range names {
+		if !strings.HasPrefix(name, prefix) {
+			return names[:j], "", nil
 		}
-		names = names[i:]
-
-		for i, name := range names {
-			if !strings.HasPrefix(name, prefix) {
-				return names[:i], "", nil
-			}
-			if (n > 0 && i > n) || i == N {
-				if i == len(names)-1 {
-					return names, "", nil
-				}
-				return names[:i], names[i], nil
-			}
+		if j > 0 && name == names[j-1] {
+			return nil, "", errors.New("duplicate key in listing")
+		}
+		if j == n {
+			suffix := base64.RawURLEncoding.EncodeToString([]byte(name[len(prefix):]))
+			return names[:j], prefix + "~" + suffix, nil
 		}
 	}
-
-	switch {
-	case (n <= 0 && len(names) <= N) || len(names) <= n:
-		return names, "", nil
-	case n <= 0:
-		return names[:N], names[N], nil
-	default:
-		return names[:n], names[n], nil
-	}
+	return names, "", nil
 }
 
 // ErrUnreachable is an error that indicates that the

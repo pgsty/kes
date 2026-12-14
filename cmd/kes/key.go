@@ -334,6 +334,7 @@ func lsKeyCmd(args []string) {
 		if err := json.NewEncoder(os.Stdout).Encode(names); err != nil {
 			cli.Fatalf("failed to list keys: %v", err)
 		}
+		return
 	}
 	if len(names) == 0 {
 		return

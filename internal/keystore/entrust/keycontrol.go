@@ -8,7 +8,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -321,19 +320,33 @@ func (kc *KeyControl) Close() error {
 // or when there are no (more) keys starting with the prefix, the
 // returned prefix is empty.
 func (kc *KeyControl) List(ctx context.Context, prefix string, n int) ([]string, string, error) {
-	const N = 256
-	if n <= 0 {
-		n = N
+	var names []string
+	seen := make(map[string]bool)
+	for token := ""; ; {
+		page, next, err := kc.listPage(ctx, token)
+		if err != nil {
+			return nil, "", err
+		}
+		names = append(names, page...)
+		if next == "" {
+			break
+		}
+		if seen[next] {
+			return nil, "", errors.New("keycontrol: repeated page token")
+		}
+		seen[next] = true
+		token = next
 	}
+	return keystore.List(names, prefix, n)
+}
+
+// The provider token is opaque and unrelated to the KES prefix or cursor.
+func (kc *KeyControl) listPage(ctx context.Context, token string) ([]string, string, error) {
 	const (
 		Method     = http.MethodPost
 		Path       = "/vault/1.0/ListSecretIds/"
 		VaultToken = "X-Vault-Auth"
 	)
-	type Token struct {
-		BoxID      string `json:"box_id"`
-		ContinueAt string `json:"next_ctx"`
-	}
 	type Request struct {
 		BoxID     string `json:"box_id"`
 		N         int    `json:"max_items"`
@@ -347,20 +360,9 @@ func (kc *KeyControl) List(ctx context.Context, prefix string, n int) ([]string,
 		NextToken string `json:"next_token"`
 	}
 
-	var token string
-	if prefix != "" {
-		b, err := json.Marshal(Token{
-			BoxID:      kc.config.BoxID,
-			ContinueAt: prefix,
-		})
-		if err != nil {
-			return nil, "", fmt.Errorf("keycontrol: failed to list keys: %v", err)
-		}
-		token = base64.StdEncoding.EncodeToString(b)
-	}
 	body, err := json.Marshal(Request{
 		BoxID:     kc.config.BoxID,
-		N:         n,
+		N:         256,
 		NextToken: token,
 	})
 	if err != nil {
@@ -391,27 +393,13 @@ func (kc *KeyControl) List(ctx context.Context, prefix string, n int) ([]string,
 	if err := json.NewDecoder(mem.LimitReader(resp.Body, 10*mem.MB)).Decode(&response); err != nil {
 		return nil, "", fmt.Errorf("keycontrol: failed to list keys: %v", err)
 	}
-	names := make([]string, len(response.Secrets))
+	names := make([]string, 0, len(response.Secrets))
 	for _, secret := range response.Secrets {
 		if !secret.Expired {
 			names = append(names, secret.Name)
 		}
 	}
-	if response.NextToken != "" {
-		rawToken, err := base64.StdEncoding.DecodeString(response.NextToken)
-		if err != nil {
-			return nil, "", fmt.Errorf("keycontrol: failed to list keys: invalid continue token: %v", err)
-		}
-
-		var token Token
-		if err = json.Unmarshal(rawToken, &token); err != nil {
-			return nil, "", fmt.Errorf("keycontrol: failed to list keys: invalid continue token: %v", err)
-		}
-		prefix = token.ContinueAt
-	} else {
-		prefix = ""
-	}
-	return names, prefix, nil
+	return names, response.NextToken, nil
 }
 
 // refreshToken starts to periodically renew the KeyControl authentication

@@ -204,18 +204,24 @@ func TestSecretsManagerPagination(t *testing.T) {
 	})
 	store := connectStore(t, testConfig(server.URL))
 	for _, tc := range []struct {
-		prefix string
-		n      int
-		want   []string
-		next   string
+		prefix    string
+		n         int
+		want      []string
+		remaining []string
 	}{
-		{"", 2, []string{"a", "b"}, "prefix/one"},
-		{"prefix/", 10, []string{"prefix/one", "prefix/two"}, ""},
-		{"missing", 10, []string{}, ""},
+		{"", 2, []string{"a", "b"}, []string{"prefix/one", "prefix/two", "z"}},
+		{"prefix/", 10, []string{"prefix/one", "prefix/two"}, nil},
+		{"missing", 10, []string{}, nil},
 	} {
 		names, next, err := store.List(context.Background(), tc.prefix, tc.n)
-		if err != nil || !reflect.DeepEqual(names, tc.want) || next != tc.next {
+		if err != nil || !reflect.DeepEqual(names, tc.want) || (next != "") != (len(tc.remaining) > 0) {
 			t.Fatalf("List(%q, %d): %v, %q, %v", tc.prefix, tc.n, names, next, err)
+		}
+		if next != "" {
+			page, last, pageErr := store.List(context.Background(), next, -1)
+			if pageErr != nil || last != "" || !reflect.DeepEqual(page, tc.remaining) {
+				t.Fatalf("continuation: %v, %q, %v", page, last, pageErr)
+			}
 		}
 	}
 	fail.Store(true)
