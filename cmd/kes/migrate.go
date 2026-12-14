@@ -9,7 +9,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -17,6 +16,7 @@ import (
 	"time"
 
 	"aead.dev/mtls"
+	server "github.com/minio/kes"
 	"github.com/minio/kes/internal/cli"
 	"github.com/minio/kes/internal/crypto"
 	"github.com/minio/kes/kesconf"
@@ -110,11 +110,23 @@ func migrate(args []string) {
 	srcConf, err := kesconf.ReadFile(fromPath)
 	cli.Assert(err == nil, err)
 
+	// Connecting to a filesystem store creates a missing directory. A typo
+	// in the source path would look like a successful empty migration.
+	if fs, ok := srcConf.KeyStore.(*kesconf.FSKeyStore); ok {
+		_, err := os.Stat(fs.Path)
+		cli.Assert(err == nil, err)
+	}
 	src, err := srcConf.KeyStore.Connect(ctx)
 	cli.Assert(err == nil, err)
 
-	iter := &kes.ListIter[string]{
-		NextFunc: src.List,
+	names, err := migrationKeys(ctx, src, pattern)
+	cli.Assert(err == nil, err)
+	readKey := func(name string) []byte {
+		cli.Assert(ctx.Err() == nil, "migration canceled")
+		value, err := src.Get(ctx, name)
+		cli.Assert(err == nil, err)
+		cli.Assertf(len(value) != 0, "empty source key %q", name)
+		return value
 	}
 
 	// Migrate from one KES backend (--from) to another one (--to).
@@ -146,21 +158,9 @@ func migrate(args []string) {
 			}
 		}()
 
-		for {
-			name, err := iter.Next(ctx)
-			if err == io.EOF {
-				break
-			}
-			cli.Assert(err == nil, err)
-
-			if ok, _ := filepath.Match(pattern, name); !ok {
-				continue
-			}
-
-			key, err := src.Get(ctx, name)
-			cli.Assert(err == nil, err)
-
-			err = dst.Create(ctx, name, key)
+		for _, name := range names {
+			key := readKey(name)
+			err := dst.Create(ctx, name, key)
 			if merge && errors.Is(err, kes.ErrKeyExists) {
 				continue // Do not increment the counter since we skip this key
 			}
@@ -174,6 +174,7 @@ func migrate(args []string) {
 			count.Add(1)
 		}
 		ticker.Stop()
+		cli.Assert(ctx.Err() == nil, "migration canceled")
 
 		if n := count.Load(); n == 0 {
 			fmt.Println("Migration succeeded! No keys migrated.")
@@ -217,21 +218,8 @@ func migrate(args []string) {
 		}
 	}()
 
-	for {
-		name, err := iter.Next(ctx)
-		if err == io.EOF {
-			break
-		}
-		cli.Assert(err == nil, err)
-
-		if ok, _ := filepath.Match(pattern, name); !ok {
-			continue
-		}
-
-		b, err := src.Get(ctx, name)
-		cli.Assert(err == nil, err)
-
-		key, err := crypto.ParseKeyVersion(b)
+	for _, name := range names {
+		key, err := crypto.ParseKeyVersion(readKey(name))
 		cli.Assert(err == nil, err)
 
 		err = client.ImportKey(ctx, kmsEnclave, &kms.ImportKeyRequest{
@@ -260,10 +248,42 @@ func migrate(args []string) {
 		count.Add(1)
 	}
 	ticker.Stop()
+	cli.Assert(ctx.Err() == nil, "migration canceled")
 
 	if n := count.Load(); n == 0 {
 		fmt.Println("Migration succeeded! No keys migrated.")
 	} else {
 		fmt.Printf("Migrated %6d keys successfully!\n", count.Load())
 	}
+}
+
+func migrationKeys(ctx context.Context, src server.KeyStore, pattern string) ([]string, error) {
+	// Report invalid patterns even when the store is empty.
+	if _, err := filepath.Match(pattern, ""); err != nil {
+		return nil, err
+	}
+
+	// A negative limit requests the entire inventory. A continuation or
+	// any error (including io.EOF) means we cannot guarantee a full copy.
+	names, next, err := src.List(ctx, "", -1)
+	if err != nil {
+		return nil, fmt.Errorf("list source keys: %w", err)
+	}
+	if next != "" {
+		return nil, errors.New("incomplete source key listing")
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	selected := names[:0]
+	for _, name := range names {
+		ok, err := filepath.Match(pattern, name)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			selected = append(selected, name)
+		}
+	}
+	return selected, nil
 }
