@@ -145,25 +145,20 @@ policy:
     - 7ec8095a5308a535b72b35c7ccd4ce1d7c14af713acd22e2935a9d6e4fe18127
 
 cache:
-  # Cache expiry specifies when cache entries expire.
+  # Cached keys can serve decryption. Encryption, data key generation,
+  # HMAC and key descriptions always read the current key from the store.
   expiry:
     # Period after which any cache entries are discarded.
-    # It determines how often the KES server has to fetch
-    # a secret key from the KMS.
     #
     # If not set, KES will default to an expiry of 5 minutes.
     any: 5m0s
     # Period after which all unused cache entries are discarded.
-    # It determines how often "not frequently" used secret keys
-    # must be fetched from the KMS.
     #
     # If not set, KES will default to an expiry of 30 seconds.
     unused: 20s
     # Period after which any cache entries in the offline cache
     # are discarded.
-    # It determines how long the KES server can serve stateless
-    # requests when the KMS key store has become unavailable -
-    # for example, due to a network outage.
+    # During a key store outage, this applies to decryption only.
     #
     # If not set, KES will disable the offline cache.
     #

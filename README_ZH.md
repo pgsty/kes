@@ -139,6 +139,10 @@ PGSTY KES 保留 KES HTTP API、配置字段、密钥存储格式、监控指标
 
 发布验收组合为 **SILO + PGSTY KES + OpenBao KV v2**。[CI 矩阵](.github/workflows/kms-compat.yml) 列出参与测试的 SILO 版本；[集成测试](testing/kms-compat.sh) 会先通过上游最后一个 KES 发行版写入加密对象，再升级 KES，验证旧对象仍可读取并检查新的加密写入。对未修改的上游 MinIO 尽最大努力保持兼容。其他继承的密钥存储后端见 [server-config.yaml](server-config.yaml)；SILO/OpenBao 测试不代表所有后端均已通过认证。
 
+KES 在加密、生成数据密钥、计算 HMAC 和查询密钥信息时都会读取后端当前密钥。后端不可用时，这些操作会失败。解密可以继续使用尚未过期的缓存密钥。如果缓存密钥无法通过密文认证，KES 会向后端查询密钥是否已被替换。轮换时请使用新名称，并保留解密现有数据所需的全部密钥。删除后同名重建无法恢复原密钥。
+
+列举密钥时，请将返回的 `continue_at` 原样传入下一次请求。全部实例升级完毕后，请从头开始尚未完成的列举。
+
 AWS Secrets Manager 后端使用 AWS SDK for Go v2，保留现有 YAML 字段和密钥存储格式。显式配置的凭据优先；留空时通过 SDK 从环境变量、共享凭据文件或 IAM Role 获取。与原实现一致，KES 不加载 `~/.aws/config`，SDK 的端点环境变量也不会覆盖 KES 配置。额外的 CI 使用 Moto 模拟 Secrets Manager，验证 SDK v1/v2 升级、回滚和 SILO 加密读取，每次切换都会重启 SILO 以清除密钥缓存。这些本地检查不代表已经验证真实 AWS 的 IAM 策略和服务行为。
 
 <details>

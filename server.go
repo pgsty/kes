@@ -709,7 +709,7 @@ func (s *Server) describeKey(resp *api.Response, req *api.Request) {
 		return
 	}
 
-	key, err := s.state.Load().Keys.Get(req.Context(), req.Resource)
+	key, err := s.state.Load().Keys.Current(req.Context(), req.Resource)
 	if err != nil {
 		if err, ok := api.IsError(err); ok {
 			resp.Failr(err)
@@ -807,7 +807,7 @@ func (s *Server) encryptKey(resp *api.Response, req *api.Request) {
 		return
 	}
 
-	key, err := s.state.Load().Keys.Get(req.Context(), req.Resource)
+	key, err := s.state.Load().Keys.Current(req.Context(), req.Resource)
 	if err != nil {
 		if err, ok := api.IsError(err); ok {
 			resp.Failr(err)
@@ -850,7 +850,7 @@ func (s *Server) generateKey(resp *api.Response, req *api.Request) {
 		}
 	}
 
-	key, err := s.state.Load().Keys.Get(req.Context(), req.Resource)
+	key, err := s.state.Load().Keys.Current(req.Context(), req.Resource)
 	if err != nil {
 		if err, ok := api.IsError(err); ok {
 			resp.Failr(err)
@@ -899,7 +899,8 @@ func (s *Server) decryptKey(resp *api.Response, req *api.Request) {
 		return
 	}
 
-	key, err := s.state.Load().Keys.Get(req.Context(), req.Resource)
+	keys := s.state.Load().Keys
+	key, err := keys.Get(req.Context(), req.Resource)
 	if err != nil {
 		if err, ok := api.IsError(err); ok {
 			resp.Failr(err)
@@ -910,7 +911,15 @@ func (s *Server) decryptKey(resp *api.Response, req *api.Request) {
 		resp.Fail(http.StatusBadGateway, "failed to read key")
 		return
 	}
-	plaintext, err := key.Key.Decrypt(enc.Ciphertext, enc.Context)
+	// Decrypt operates in place and can overwrite its input on failure.
+	// A peer may have recreated the name since this cache was populated.
+	plaintext, err := key.Key.Decrypt(slices.Clone(enc.Ciphertext), enc.Context)
+	if errors.Is(err, kes.ErrDecrypt) {
+		current, readErr := keys.Current(req.Context(), req.Resource)
+		if readErr == nil && current.Key != key.Key {
+			plaintext, err = current.Key.Decrypt(enc.Ciphertext, enc.Context)
+		}
+	}
 	if err != nil {
 		if err, ok := api.IsError(err); ok {
 			resp.Failr(err)
@@ -945,7 +954,7 @@ func (s *Server) hmacKey(resp *api.Response, req *api.Request) {
 		return
 	}
 
-	key, err := s.state.Load().Keys.Get(req.Context(), req.Resource)
+	key, err := s.state.Load().Keys.Current(req.Context(), req.Resource)
 	if err != nil {
 		if err, ok := api.IsError(err); ok {
 			resp.Failr(err)

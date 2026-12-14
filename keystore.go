@@ -182,12 +182,8 @@ type keyCache struct {
 	store KeyStore
 	cache cache.Cow[string, *cacheEntry]
 
-	// The barrier prevents reading the same key multiple
-	// times concurrently from the kv.Store.
-	// When a particular key isn't cached, we don't want
-	// to fetch it N times given N concurrent requests.
-	// Instead, we want the first request to fetch it and
-	// all others to wait until the first is done.
+	// Serialize mutations and cold cache fills by name. Authoritative
+	// reads can run concurrently but cannot race a local mutation.
 	barrier cache.Barrier[string]
 
 	// Controls whether we treat the cache as offline
@@ -221,11 +217,21 @@ func (c *keyCache) Create(ctx context.Context, name string, key crypto.KeyVersio
 		return err
 	}
 
-	if err = c.store.Create(ctx, name, b); err != nil {
-		if errors.Is(err, kes.ErrKeyExists) {
-			return kes.ErrKeyExists
+	c.barrier.Lock(name)
+	defer c.barrier.Unlock(name)
+
+	err = c.store.Create(ctx, name, b)
+	if errors.Is(err, kes.ErrKeyExists) {
+		// A duplicate did not change the store. Revalidate a warm key in
+		// case a peer replaced it. A transient read failure may still leave
+		// the last confirmed key available for decryption.
+		if _, ok := c.cache.Get(name); ok {
+			_, _ = c.load(ctx, name, nil)
 		}
+		return kes.ErrKeyExists
 	}
+	// The creation succeeded or its outcome is ambiguous.
+	c.cache.Delete(name)
 	return err
 }
 
@@ -233,34 +239,44 @@ func (c *keyCache) Create(ctx context.Context, name string, key crypto.KeyVersio
 // cache. It may return either no error or kes.ErrKeyNotFound if no
 // such entry exists.
 func (c *keyCache) Delete(ctx context.Context, name string) error {
-	if err := c.store.Delete(ctx, name); err != nil {
-		if errors.Is(err, kes.ErrKeyNotFound) {
-			return err
-		}
-		return err
-	}
+	c.barrier.Lock(name)
+	defer c.barrier.Unlock(name)
+
+	err := c.store.Delete(ctx, name)
+	// A peer may already have removed the key.
 	c.cache.Delete(name)
-	return nil
+	return err
 }
 
-// Get returns the key from the cache. If it key is not in the cache,
-// Get tries to fetch it from the key store and put it into the cache.
-// If the key is also not found at the key store, it returns
-// kes.ErrKeyNotFound.
-//
-// Get tries to make as few calls to the underlying key store. Multiple
-// concurrent Get calls for the same key, that is not in the cache, are
-// serialized.
+// Current reads the authoritative value before producing new ciphertext or
+// a MAC. A local hit cannot prove another process hasn't replaced the key.
+// Never fall back to a cached key for these operations, even when offline.
+func (c *keyCache) Current(ctx context.Context, name string) (crypto.KeyVersion, error) {
+	key, err := func() (crypto.KeyVersion, error) {
+		read := c.barrier.RLock(name)
+		defer c.barrier.RUnlock(name)
+		return c.load(ctx, name, &read)
+	}()
+	if err != errSuperseded {
+		return key, err
+	}
+
+	// Concurrent reads disagreed. Resolve the ordering with one fresh
+	// read, serialized against both other reads and local changes.
+	c.barrier.Lock(name)
+	defer c.barrier.Unlock(name)
+	return c.load(ctx, name, nil)
+}
+
+// Get may use a cached key for decryption. A stale hit must be retried
+// with Current if the ciphertext fails authentication.
 func (c *keyCache) Get(ctx context.Context, name string) (crypto.KeyVersion, error) {
 	if entry, ok := c.cache.Get(name); ok {
 		entry.Used.Store(true)
 		return entry.Key, nil
 	}
 
-	// Since the key is not in the cache, we want to fetch it, once.
-	// However, we also don't want to block conccurent reads for different
-	// key names.
-	// Hence, we acquire a lock per key and release it once done.
+	// Coalesce concurrent decryption misses for this name.
 	c.barrier.Lock(name)
 	defer c.barrier.Unlock(name)
 
@@ -271,25 +287,52 @@ func (c *keyCache) Get(ctx context.Context, name string) (crypto.KeyVersion, err
 		return entry.Key, nil
 	}
 
+	return c.load(ctx, name, nil)
+}
+
+var errSuperseded = errors.New("kes: concurrent reads returned different key versions")
+
+// load runs under the per-name barrier. An exclusive caller passes nil.
+// Only definitive results (including absence) may replace a cached key.
+func (c *keyCache) load(ctx context.Context, name string, read *cache.Read) (crypto.KeyVersion, error) {
+	if err := ctx.Err(); err != nil {
+		return crypto.KeyVersion{}, err
+	}
+	var k crypto.KeyVersion
 	b, err := c.store.Get(ctx, name)
-	if err != nil {
-		if errors.Is(err, kes.ErrKeyNotFound) {
-			return crypto.KeyVersion{}, kes.ErrKeyNotFound
+	switch {
+	case errors.Is(err, kes.ErrKeyNotFound):
+		err = kes.ErrKeyNotFound
+	case err != nil:
+		return crypto.KeyVersion{}, err
+	default:
+		k, err = crypto.ParseKeyVersion(b)
+	}
+
+	publish := func() {
+		if err != nil {
+			c.cache.Delete(name)
+			return
 		}
-		return crypto.KeyVersion{}, err
+		// Avoid copying the entire cache on every authoritative read.
+		if entry, ok := c.cache.Get(name); ok && entry.Key == k {
+			entry.Used.Store(true)
+			return
+		}
+		entry := &cacheEntry{Key: k}
+		entry.Used.Store(true)
+		c.cache.Set(name, entry)
 	}
-
-	k, err := crypto.ParseKeyVersion(b)
-	if err != nil {
-		return crypto.KeyVersion{}, err
+	if read == nil {
+		publish()
+	} else if !read.Publish(publish) && err == nil {
+		// A later read finished first. Never use an older, different
+		// value for new writes, even if it was valid when requested.
+		if current, ok := c.cache.Get(name); !ok || current.Key != k {
+			return crypto.KeyVersion{}, errSuperseded
+		}
 	}
-
-	entry := &cacheEntry{
-		Key: k,
-	}
-	entry.Used.Store(true)
-	c.cache.Set(name, entry)
-	return entry.Key, nil
+	return k, err
 }
 
 // List keeps the wire cursor independent of store-specific page tokens.

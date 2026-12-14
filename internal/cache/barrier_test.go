@@ -64,3 +64,23 @@ func TestBarrierLock(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestBarrierReadPublication(t *testing.T) {
+	var b Barrier[string]
+	first := b.RLock("key")
+	second := b.RLock("key")
+	other := b.RLock("other")
+	value := 0
+	if !second.Publish(func() { value = 2 }) || first.Publish(func() { value = 1 }) || value != 2 {
+		t.Fatal("a late reader overwrote a newer result")
+	}
+	if !other.Publish(func() {}) {
+		t.Fatal("independent key suppressed")
+	}
+	b.RUnlock("key")
+	b.RUnlock("other")
+	b.RUnlock("key")
+	if len(b.keys) != 0 {
+		t.Fatal("retained a completed read")
+	}
+}

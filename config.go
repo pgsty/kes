@@ -101,9 +101,9 @@ type CacheConfig struct {
 	// store is available again, Expiry and ExpiryUnused,
 	// if set, apply.
 	//
-	// A common use of ExpiryOffline is reducing the impact
-	// of a key store outage, and therefore, improving
-	// availability.
+	// Cached keys can serve decryption during an outage. Encryption,
+	// data key generation, HMAC and key descriptions require a fresh
+	// store read.
 	//
 	// Offline caching is disabled if ExpiryOffline <= 0.
 	ExpiryOffline time.Duration

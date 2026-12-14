@@ -6,6 +6,7 @@ package cache
 
 import (
 	"sync"
+	"sync/atomic"
 )
 
 // A Barrier is a mutual exclusion lock per key K.
@@ -23,6 +24,37 @@ type Barrier[K comparable] struct {
 // If the key is already in use, the calling goroutine
 // blocks until the key is available.
 func (b *Barrier[K]) Lock(key K) { b.add(key).Lock() }
+
+// RLock acquires shared access to key. Readers of the same key can run
+// concurrently while creation and deletion require an exclusive lock.
+func (b *Barrier[K]) RLock(key K) Read {
+	m := b.add(key)
+	m.RLock()
+	return Read{m: m, seq: m.started.Add(1)}
+}
+
+// A Read orders publications by the start of each overlapping read.
+// It is valid only while its caller holds the shared lock.
+type Read struct {
+	m   *barrier
+	seq uint64
+}
+
+// Publish runs f unless a later reader already published its result.
+// Backend calls can run concurrently. Only publication is serialized.
+func (r Read) Publish(f func()) bool {
+	r.m.mu.Lock()
+	defer r.m.mu.Unlock()
+	if r.seq <= r.m.published {
+		return false
+	}
+	f()
+	r.m.published = r.seq
+	return true
+}
+
+// RUnlock releases a shared lock on key.
+func (b *Barrier[K]) RUnlock(key K) { b.remove(key).RUnlock() }
 
 // Unlock unlocks the key.
 // It is a run-time error if the key is not locked on entry
@@ -74,7 +106,11 @@ func (b *Barrier[K]) remove(key K) *barrier {
 }
 
 type barrier struct {
-	sync.Mutex
+	sync.RWMutex
+
+	started   atomic.Uint64
+	mu        sync.Mutex
+	published uint64
 
 	// N is the number of goroutines that have
 	// acquired / are trying to acquire the lock.
