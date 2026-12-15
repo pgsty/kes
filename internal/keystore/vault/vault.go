@@ -180,6 +180,9 @@ func (s *Store) Status(ctx context.Context) (kes.KeyStoreState, error) {
 	start := time.Now()
 	health, err := client.Sys().HealthWithContext(ctx)
 	if err == nil {
+		// Readiness and key operations must agree immediately after a seal
+		// or unseal, even before the next background poll.
+		s.client.sealed.Store(health.Sealed)
 		switch {
 		case !health.Initialized:
 			return kes.KeyStoreState{}, &keystore.ErrUnreachable{Err: errors.New("vault: not initialized")}

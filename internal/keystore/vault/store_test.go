@@ -140,3 +140,30 @@ func TestTransitAfterRotation(t *testing.T) {
 		}
 	}
 }
+
+func TestStatusRefreshesSealedState(t *testing.T) {
+	for _, sealed := range []bool{true, false} {
+		store := testKV(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/sys/health" {
+				_, _ = fmt.Fprintf(w, `{"initialized":true,"sealed":%t}`, sealed)
+				return
+			}
+			if sealed {
+				t.Error("list reached a sealed store")
+			}
+			_, _ = io.WriteString(w, `{"data":{"keys":["current"]}}`)
+		})
+		// The last background poll observed the previous state.
+		store.client.sealed.Store(!sealed)
+		if _, err := store.Status(t.Context()); (err != nil) != sealed {
+			t.Fatalf("sealed=%t: status: %v", sealed, err)
+		}
+		keys, _, err := store.List(t.Context(), "", -1)
+		if sealed && !errors.Is(err, errSealed) {
+			t.Errorf("list after seal: %v", err)
+		}
+		if !sealed && (err != nil || len(keys) != 1 || keys[0] != "current") {
+			t.Errorf("first list after unseal: %v %v", keys, err)
+		}
+	}
+}
