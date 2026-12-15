@@ -69,7 +69,7 @@ func ls(args []string) {
 		iter := kes.ListIter[string]{
 			NextFunc: client.ListKeys,
 		}
-		var names []string
+		names := []string{}
 		for name, err := iter.SeekTo(ctx, prefix); err != io.EOF; name, err = iter.Next(ctx) {
 			if err != nil {
 				return nil, err
@@ -82,7 +82,7 @@ func ls(args []string) {
 		iter := kes.ListIter[kes.Identity]{
 			NextFunc: client.ListIdentities,
 		}
-		var names []string
+		names := []string{}
 		for id, err := iter.SeekTo(ctx, prefix); err != io.EOF; id, err = iter.Next(ctx) {
 			if err != nil {
 				return nil, err
@@ -95,7 +95,7 @@ func ls(args []string) {
 		iter := kes.ListIter[string]{
 			NextFunc: client.ListPolicies,
 		}
-		var names []string
+		names := []string{}
 		for name, err := iter.SeekTo(ctx, prefix); err != io.EOF; name, err = iter.Next(ctx) {
 			if err != nil {
 				return nil, err

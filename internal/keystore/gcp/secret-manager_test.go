@@ -35,7 +35,7 @@ func (s *secretManagerFixture) CreateSecret(_ context.Context, r *secretmanagerp
 	if r.Parent != "projects/test" || r.Secret.GetReplication().GetAutomatic() == nil {
 		s.t.Errorf("unexpected create request: %v", r)
 	}
-	if r.SecretId == "exists" {
+	if r.SecretId == "exists" || r.SecretId == "partial" {
 		return nil, status.Error(codes.AlreadyExists, "exists")
 	}
 	return &secretmanagerpb.Secret{Name: "projects/test/secrets/" + r.SecretId}, nil
@@ -49,13 +49,13 @@ func (s *secretManagerFixture) AddSecretVersion(_ context.Context, r *secretmana
 }
 
 func (s *secretManagerFixture) AccessSecretVersion(_ context.Context, r *secretmanagerpb.AccessSecretVersionRequest) (*secretmanagerpb.AccessSecretVersionResponse, error) {
-	if r.Name == "projects/test/secrets/missing/versions/1" {
+	if r.Name == "projects/test/secrets/missing/versions/1" || r.Name == "projects/test/secrets/partial/versions/1" {
 		return nil, status.Error(codes.NotFound, "missing")
 	}
 	if r.Name == "projects/test/secrets/denied/versions/1" {
 		return nil, status.Error(codes.PermissionDenied, "denied")
 	}
-	if r.Name != "projects/test/secrets/key/versions/1" {
+	if r.Name != "projects/test/secrets/key/versions/1" && r.Name != "projects/test/secrets/exists/versions/1" {
 		s.t.Errorf("KES must read version 1: %v", r)
 	}
 	return &secretmanagerpb.AccessSecretVersionResponse{Payload: &secretmanagerpb.SecretPayload{Data: []byte{0, 255, 1}}}, nil
@@ -111,6 +111,9 @@ func TestSecretManagerOperations(t *testing.T) {
 	}
 	if err := store.Create(ctx, "exists", nil); !errors.Is(err, kesdk.ErrKeyExists) {
 		t.Fatalf("duplicate: %v", err)
+	}
+	if err := store.Create(ctx, "partial", []byte{1}); err == nil || errors.Is(err, kesdk.ErrKeyExists) {
+		t.Fatalf("a reserved name with no persisted key must not pass as an existing key: %v", err)
 	}
 	if value, err := store.Get(ctx, "key"); err != nil || !bytes.Equal(value, []byte{0, 255, 1}) {
 		t.Fatalf("get: %x, %v", value, err)

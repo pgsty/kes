@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -77,22 +78,55 @@ func (s *Store) Status(context.Context) (kes.KeyStoreState, error) {
 // the Conn directory if and only if no such file exists.
 //
 // It returns kes.ErrKeyExists if such a file already exists.
-func (s *Store) Create(_ context.Context, name string, value []byte) error {
+func (s *Store) Create(ctx context.Context, name string, value []byte) error {
+	return s.write(ctx, name, value, false)
+}
+
+// Replace publishes a complete replacement without deleting the original
+// first. The migration command uses this only on an explicit --force.
+func (s *Store) Replace(ctx context.Context, name string, value []byte) error {
+	return s.write(ctx, name, value, true)
+}
+
+const stagingPrefix = ".kes-write-"
+
+func (s *Store) write(ctx context.Context, name string, value []byte, replace bool) error {
 	if err := validName(name); err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	filename := filepath.Join(s.dir, name)
+	f, err := os.CreateTemp(s.dir, stagingPrefix)
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	if _, err = f.Write(value); err != nil {
+		return err
+	}
+	if err = f.Sync(); err != nil {
+		return err
+	}
+	if err = f.Close(); err != nil {
 		return err
 	}
 	s.lock.Lock()
 	defer s.lock.Unlock()
-
-	filename := filepath.Join(s.dir, name)
-	switch err := s.create(filename, value); {
-	case errors.Is(err, os.ErrExist):
-		return kesdk.ErrKeyExists
-	case err != nil:
-		os.Remove(filename)
+	if err = ctx.Err(); err != nil {
 		return err
 	}
-	return nil
+	if replace {
+		return os.Rename(f.Name(), filename)
+	}
+	// Linking a fully written file preserves create-only semantics even
+	// with multiple KES processes using the same local directory.
+	if err = os.Link(f.Name(), filename); errors.Is(err, os.ErrExist) {
+		return kesdk.ErrKeyExists
+	}
+	return err
 }
 
 // Get reads the content of the named file within the Conn
@@ -129,8 +163,13 @@ func (s *Store) Get(_ context.Context, name string) ([]byte, error) {
 // Delete deletes the named file within the Conn directory if
 // and only if it exists. It returns kes.ErrKeyNotFound if
 // no such file exists.
-func (s *Store) Delete(_ context.Context, name string) error {
+func (s *Store) Delete(ctx context.Context, name string) error {
 	if err := validName(name); err != nil {
+		return err
+	}
+	s.lock.Lock()
+	defer s.lock.Unlock()
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	switch err := os.Remove(filepath.Join(s.dir, name)); {
@@ -171,32 +210,13 @@ func (s *Store) List(ctx context.Context, prefix string, n int) ([]string, strin
 		}
 		return nil, "", context.Canceled
 	default:
+		names = slices.DeleteFunc(names, func(k string) bool { return strings.HasPrefix(k, stagingPrefix) })
 		return keystore.List(names, prefix, n)
 	}
 }
 
 // Close closes the Store.
 func (s *Store) Close() error { return nil }
-
-func (s *Store) create(filename string, value []byte) error {
-	file, err := os.OpenFile(filename, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
-	n, err := file.Write(value)
-	if err != nil {
-		return err
-	}
-	if n != len(value) {
-		return io.ErrShortWrite
-	}
-	if err = file.Sync(); err != nil {
-		return err
-	}
-	return file.Close()
-}
 
 func validName(name string) error {
 	if name == "" || strings.IndexFunc(name, func(c rune) bool {

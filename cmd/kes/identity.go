@@ -628,7 +628,7 @@ func lsIdentityCmd(args []string) {
 		NextFunc: enclave.ListIdentities,
 	}
 
-	var ids []kes.Identity
+	ids := []kes.Identity{}
 	for id, err := iter.SeekTo(ctx, prefix); err != io.EOF; id, err = iter.Next(ctx) {
 		if err != nil {
 			cli.Fatalf("failed to list identities: %v", err)
@@ -641,6 +641,7 @@ func lsIdentityCmd(args []string) {
 		if err := json.NewEncoder(os.Stdout).Encode(ids); err != nil {
 			cli.Fatalf("failed to list identities: %v", err)
 		}
+		return
 	}
 	if len(ids) == 0 {
 		return

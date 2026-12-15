@@ -192,6 +192,9 @@ func (s *KeyVersion) MarshalPB(v *pb.KeyVersion) error {
 
 // UnmarshalPB initializes the KeyVersion from its protobuf representation.
 func (s *KeyVersion) UnmarshalPB(v *pb.KeyVersion) error {
+	if v == nil || v.Key == nil || v.HMACKey == nil {
+		return errors.New("crypto: incomplete key version")
+	}
 	var (
 		key     SecretKey
 		hmacKey HMACKey

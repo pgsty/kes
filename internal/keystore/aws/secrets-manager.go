@@ -135,6 +135,10 @@ func (s *Store) Status(ctx context.Context) (kes.KeyStoreState, error) {
 		return kes.KeyStoreState{}, &keystore.ErrUnreachable{Err: err}
 	}
 	defer xhttp.DrainBody(resp.Body)
+	// Unsigned probes may receive 4xx even when the service is healthy.
+	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
+		return kes.KeyStoreState{}, fmt.Errorf("aws: Secrets Manager is unavailable: %s", resp.Status)
+	}
 
 	return kes.KeyStoreState{
 		Latency: time.Since(start),

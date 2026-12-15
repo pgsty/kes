@@ -58,7 +58,9 @@ func (c *client) CheckStatus(ctx context.Context, delay time.Duration) {
 		if client != nil {
 			// See vault.Store.Status() for more info on namespace handling.
 			client.ClearNamespace()
-			status, err := client.Sys().HealthWithContext(ctx)
+			probe, cancel := context.WithTimeout(ctx, 10*time.Second)
+			status, err := client.Sys().HealthWithContext(probe)
+			cancel()
 			if err == nil {
 				c.sealed.Store(status.Sealed)
 			}

@@ -118,6 +118,9 @@ func (s *Store) Status(ctx context.Context) (kes.KeyStoreState, error) {
 		return kes.KeyStoreState{}, &keystore.ErrUnreachable{Err: err}
 	}
 	defer xhttp.DrainBody(resp.Body)
+	if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
+		return kes.KeyStoreState{}, fmt.Errorf("gcp: Secret Manager is unavailable: %s", resp.Status)
+	}
 
 	return kes.KeyStoreState{
 		Latency: time.Since(start),
@@ -148,6 +151,11 @@ func (s *Store) Create(ctx context.Context, name string, value []byte) error {
 			return err
 		}
 		if status.Code(err) == codes.AlreadyExists {
+			// A previous two-step create may have reserved the name without
+			// committing version 1. Never delete or overwrite such a secret.
+			if _, readErr := s.Get(ctx, name); readErr != nil {
+				return fmt.Errorf("gcp: secret %q exists but its first version cannot be read: %w", name, readErr)
+			}
 			return kesdk.ErrKeyExists
 		}
 		return fmt.Errorf("gcp: failed to create '%s': %v", name, err)
@@ -192,6 +200,9 @@ func (s *Store) Get(ctx context.Context, name string) ([]byte, error) {
 			return nil, kesdk.ErrKeyNotFound
 		}
 		return nil, fmt.Errorf("gcp: failed to read '%s': %v", name, err)
+	}
+	if len(result.GetPayload().GetData()) == 0 {
+		return nil, fmt.Errorf("gcp: empty version for %q", name)
 	}
 	return result.Payload.Data, nil
 }
@@ -250,4 +261,4 @@ func (s *Store) List(ctx context.Context, prefix string, n int) ([]string, strin
 }
 
 // Close closes the Store.
-func (s *Store) Close() error { return nil }
+func (s *Store) Close() error { return s.client.Close() }

@@ -321,7 +321,7 @@ func lsKeyCmd(args []string) {
 		NextFunc: enclave.ListKeys,
 	}
 
-	var names []string
+	names := []string{}
 	for id, err := iter.SeekTo(ctx, prefix); err != io.EOF; id, err = iter.Next(ctx) {
 		if err != nil {
 			cli.Fatalf("failed to list keys: %v", err)

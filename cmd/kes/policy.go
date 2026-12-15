@@ -120,18 +120,19 @@ func lsPolicyCmd(args []string) {
 		NextFunc: enclave.ListPolicies,
 	}
 
-	var names []string
+	names := []string{}
 	for id, err := iter.SeekTo(ctx, prefix); err != io.EOF; id, err = iter.Next(ctx) {
 		if err != nil {
-			cli.Fatalf("failed to list keys: %v", err)
+			cli.Fatalf("failed to list policies: %v", err)
 		}
 		names = append(names, id)
 	}
 
 	if jsonFlag {
 		if err := json.NewEncoder(os.Stdout).Encode(names); err != nil {
-			cli.Fatalf("failed to list keys: %v", err)
+			cli.Fatalf("failed to list policies: %v", err)
 		}
+		return
 	}
 	if len(names) == 0 {
 		return
@@ -141,7 +142,7 @@ func lsPolicyCmd(args []string) {
 		style = tui.NewStyle().Underline(colorFlag.Colorize())
 		buf   = &strings.Builder{}
 	)
-	fmt.Fprintln(buf, style.Render("Key"))
+	fmt.Fprintln(buf, style.Render("Policy"))
 	for _, name := range names {
 		buf.WriteString(name)
 		buf.WriteByte('\n')

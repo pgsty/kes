@@ -5,6 +5,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -42,8 +43,9 @@ Options:
                              Defaults to the value of $MINIO_KMS_API_KEY
     -k, --insecure           Skip KMS server certificate verification.
 
-    -f, --force              Migrate keys even if a key with the same name exists
-                             at the target. The existing keys will be deleted.
+    -f, --force              Replace conflicting keys only on filesystem targets.
+                             Other backends and KMS never delete existing keys.
+                             KMS imports the encryption key only, without HMAC.
 
     --merge                  Merge the source into the target by only migrating
                              those keys that do not exist at the target.
@@ -119,14 +121,17 @@ func migrate(args []string) {
 	src, err := srcConf.KeyStore.Connect(ctx)
 	cli.Assert(err == nil, err)
 
+	defer src.Close()
 	names, err := migrationKeys(ctx, src, pattern)
 	cli.Assert(err == nil, err)
-	readKey := func(name string) []byte {
+	readKey := func(name string) ([]byte, crypto.KeyVersion) {
 		cli.Assert(ctx.Err() == nil, "migration canceled")
 		value, err := src.Get(ctx, name)
 		cli.Assert(err == nil, err)
 		cli.Assertf(len(value) != 0, "empty source key %q", name)
-		return value
+		key, err := crypto.ParseKeyVersion(value)
+		cli.Assertf(err == nil, "invalid source key %q", name)
+		return value, key
 	}
 
 	// Migrate from one KES backend (--from) to another one (--to).
@@ -137,6 +142,7 @@ func migrate(args []string) {
 		dst, err := dstConf.KeyStore.Connect(ctx)
 		cli.Assert(err == nil, err)
 
+		defer dst.Close()
 		var (
 			count  atomic.Uint64
 			ticker = time.NewTicker(1 * time.Second)
@@ -159,18 +165,21 @@ func migrate(args []string) {
 		}()
 
 		for _, name := range names {
-			key := readKey(name)
+			key, _ := readKey(name)
 			err := dst.Create(ctx, name, key)
 			if merge && errors.Is(err, kes.ErrKeyExists) {
 				continue // Do not increment the counter since we skip this key
 			}
-			if force && errors.Is(err, kes.ErrKeyExists) { // Try to overwrite the key
-				if err = dst.Delete(ctx, name); err != nil {
-					cli.Assert(err == nil, err)
-				}
-				err = dst.Create(ctx, name, key)
+			if force && errors.Is(err, kes.ErrKeyExists) {
+				replacer, ok := dst.(interface {
+					Replace(context.Context, string, []byte) error
+				})
+				cli.Assertf(ok, "cannot safely replace %q on this backend; use an empty target or --merge", name)
+				err = replacer.Replace(ctx, name, key)
 			}
-			cli.Assert(err == nil, err)
+			cli.Assertf(err == nil, "failed to migrate %q: %v", name, err)
+			copied, err := dst.Get(ctx, name)
+			cli.Assertf(err == nil && bytes.Equal(copied, key), "failed to verify destination key %q", name)
 			count.Add(1)
 		}
 		ticker.Stop()
@@ -219,8 +228,7 @@ func migrate(args []string) {
 	}()
 
 	for _, name := range names {
-		key, err := crypto.ParseKeyVersion(readKey(name))
-		cli.Assert(err == nil, err)
+		_, key := readKey(name)
 
 		err = client.ImportKey(ctx, kmsEnclave, &kms.ImportKeyRequest{
 			Name: name,
@@ -230,19 +238,8 @@ func migrate(args []string) {
 		if merge && errors.Is(err, kms.ErrKeyExists) {
 			continue // Do not increment the counter since we skip this key
 		}
-		if force && errors.Is(err, kms.ErrKeyExists) { // Try to overwrite the key
-			if err = client.DeleteKey(ctx, kmsEnclave, &kms.DeleteKeyRequest{
-				Name:        name,
-				AllVersions: true,
-			}); err != nil {
-				cli.Assert(err == nil, err)
-			}
-			err = client.ImportKey(ctx, kmsEnclave, &kms.ImportKeyRequest{
-				Name: name,
-				Type: kms.SecretKeyType(key.Key.Type()),
-				Key:  key.Key.Bytes(),
-				// TODO(aead): migrate HMAC key as well
-			})
+		if force && errors.Is(err, kms.ErrKeyExists) {
+			cli.Fatalf("cannot safely replace KMS key %q; use an empty target or --merge", name)
 		}
 		cli.Assert(err == nil, err)
 		count.Add(1)

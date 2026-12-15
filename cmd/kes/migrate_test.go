@@ -117,6 +117,10 @@ func TestMigrateCLI(t *testing.T) {
 
 	missing := filepath.Join(t.TempDir(), "missing")
 	empty := t.TempDir()
+	damaged := t.TempDir()
+	if err := os.WriteFile(filepath.Join(damaged, "item1099"), []byte("CgA="), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(empty, "item1099"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -130,6 +134,7 @@ func TestMigrateCLI(t *testing.T) {
 		{"invalid pattern", from, []string{"["}, true, 0},
 		{"existing destination", from, []string{"item109*"}, true, 0},
 		{"empty source record", migrationConfig(t, empty), []string{"--force"}, true, 0},
+		{"incomplete binary source", migrationConfig(t, damaged), []string{"--force"}, true, 0},
 		{"merge", from, []string{"--merge", "item1099"}, false, 0},
 		{"force", from, []string{"--force", "item1099"}, false, 1099},
 	} {

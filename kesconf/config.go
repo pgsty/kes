@@ -466,6 +466,9 @@ func ymlToKeyStore(y *ymlFile) (KeyStore, error) {
 		if y.KeyStore.Vault.TLS.PrivateKey.Value == "" && y.KeyStore.Vault.TLS.Certificate.Value != "" {
 			return nil, errors.New("kesconf: invalid vault keystore: invalid tls config: no TLS private key provided")
 		}
+		if y.KeyStore.Vault.Status.Ping.Value < 0 {
+			return nil, errors.New("kesconf: vault status.ping cannot be negative")
+		}
 		s := &VaultKeyStore{
 			Endpoint:    y.KeyStore.Vault.Endpoint.Value,
 			Namespace:   y.KeyStore.Vault.Namespace.Value,

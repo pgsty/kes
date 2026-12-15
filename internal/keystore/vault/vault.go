@@ -17,9 +17,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -62,6 +64,9 @@ func Connect(ctx context.Context, c *Config) (*Store, error) {
 		if c.Transit.Engine == "" {
 			c.Transit.Engine = EngineTransit
 		}
+	}
+	if c.StatusPingAfter < 0 {
+		return nil, errors.New("vault: status ping interval cannot be negative")
 	}
 	if c.StatusPingAfter == 0 {
 		c.StatusPingAfter = 15 * time.Second
@@ -184,10 +189,26 @@ func (s *Store) Status(ctx context.Context) (kes.KeyStoreState, error) {
 			return kes.KeyStoreState{Latency: time.Since(start)}, nil
 		}
 	}
-	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+	var networkErr net.Error
+	if errors.As(err, &networkErr) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return kes.KeyStoreState{}, &keystore.ErrUnreachable{Err: err}
 	}
 	return kes.KeyStoreState{}, err
+}
+
+// Transit independently versions its wrapping key. Forward the full
+// ciphertext to Transit, including its version, even after rotation.
+func transitCiphertext(value string) bool {
+	rest, ok := strings.CutPrefix(value, "vault:v")
+	if !ok {
+		return false
+	}
+	version, payload, ok := strings.Cut(rest, ":")
+	if !ok || payload == "" || version == "" || version[0] == '0' {
+		return false
+	}
+	_, err := strconv.ParseUint(version, 10, 64)
+	return err == nil
 }
 
 // Create creates the given key-value pair at Vault if and only
@@ -283,23 +304,21 @@ func (s *Store) Create(ctx context.Context, name string, value []byte) error {
 		if err != nil {
 			return fmt.Errorf("vault: failed to create '%s': failed to encrypt key: %v", location, err)
 		}
+		if secret == nil {
+			return errors.New("vault: empty transit response")
+		}
 		ciphertext, ok := secret.Data["ciphertext"]
 		if !ok {
 			return fmt.Errorf("vault: failed to create '%s': failed to encrypt key: no ciphertext in vault response", location)
 		}
 		v, ok := ciphertext.(string)
-		if !ok || !strings.HasPrefix(v, "vault:v1:") {
+		if !ok || !transitCiphertext(v) {
 			return fmt.Errorf("vault: failed to create '%s': failed to encrypt key: invalid vault response", location)
 		}
 		value = []byte(v)
 	}
 
-	// Finally, we create the value since it seems that it
-	// doesn't exist. However, this is just an assumption since
-	// another key server may have created that key in the meantime.
-	// Since there is now way we can detect that reliable we require
-	// that whoever has the permission to create keys does that in
-	// a non-racy way.
+	// KV v2 checks the version atomically. KV v1 callers must serialize creates.
 	var data map[string]interface{}
 	if s.config.APIVersion == APIv2 {
 		data = map[string]interface{}{
@@ -328,11 +347,21 @@ func (s *Store) Create(ctx context.Context, name string, value []byte) error {
 		return fmt.Errorf("vault: failed to create '%s': %v", location, err)
 	}
 	resp, err := s.client.Client.RawRequestWithContext(ctx, req)
-	if err != nil {
-		return fmt.Errorf("vault: failed to create '%s': %v", location, err)
-	}
 	if resp != nil && resp.Body != nil {
 		defer resp.Body.Close()
+	}
+	if err != nil {
+		// A racing writer can win between our initial read and the CAS.
+		// Do not hide other 400 responses or a deleted/unreadable version.
+		var conflict *vaultapi.ResponseError
+		if s.config.APIVersion == APIv2 && errors.As(err, &conflict) &&
+			conflict.StatusCode == http.StatusBadRequest && len(conflict.Errors) == 1 &&
+			conflict.Errors[0] == "check-and-set parameter did not match the current version" {
+			if v, readErr := s.Get(ctx, name); readErr == nil && len(v) > 0 {
+				return kesdk.ErrKeyExists
+			}
+		}
+		return fmt.Errorf("vault: failed to create '%s': %w", location, err)
 	}
 
 	// Vault returns 204 No Content for K/V v1 and 200 OK for K/V v2.
@@ -383,7 +412,10 @@ func (s *Store) Get(ctx context.Context, name string) ([]byte, error) {
 	}
 
 	// Handle transit encrypted K/V entries
-	if strings.HasPrefix(value, "vault:v1:") {
+	if strings.HasPrefix(value, "vault:") {
+		if !transitCiphertext(value) {
+			return nil, fmt.Errorf("vault: invalid transit ciphertext at '%s'", location)
+		}
 		if s.config.Transit == nil {
 			return nil, fmt.Errorf("vault: failed to read '%s': key is encrypted with vault transit key", location)
 		}
@@ -413,6 +445,9 @@ func (s *Store) Get(ctx context.Context, name string) ([]byte, error) {
 		secret, err := vaultapi.ParseSecret(resp.Body)
 		if err != nil {
 			return nil, fmt.Errorf("vault: failed to read '%s': failed to decrypt key: %v", location, err)
+		}
+		if secret == nil {
+			return nil, errors.New("vault: empty transit response")
 		}
 		plaintext, ok := secret.Data["plaintext"]
 		if !ok {
@@ -482,10 +517,19 @@ func (s *Store) List(ctx context.Context, prefix string, n int) ([]string, strin
 	}
 
 	resp, err := s.client.Logical().ReadRawWithDataWithContext(ctx, location, map[string][]string{"list": {"true"}})
-	if err != nil {
-		return nil, "", fmt.Errorf("vault: failed to list '%s': %v", location, err)
+	if resp != nil && resp.Body != nil {
+		defer resp.Body.Close()
 	}
-	defer resp.Body.Close()
+	if err != nil {
+		// Only an explicit empty errors array means an empty prefix.
+		// A missing mount, invalid route or a proxy 404 must fail the list.
+		var e *vaultapi.ResponseError
+		if errors.As(err, &e) && e.StatusCode == http.StatusNotFound &&
+			!e.RawError && e.Errors != nil && len(e.Errors) == 0 {
+			return []string{}, "", nil
+		}
+		return nil, "", fmt.Errorf("vault: failed to list '%s': %w", location, err)
+	}
 
 	// Vault returns all keys in one request and does not provide a
 	// (reasonable) way to parse the response in batches or use some
@@ -510,7 +554,11 @@ func (s *Store) List(ctx context.Context, prefix string, n int) ([]string, strin
 	}
 	names := make([]string, 0, len(values))
 	for _, v := range values {
-		names = append(names, fmt.Sprint(v))
+		name, ok := v.(string)
+		if !ok || name == "" {
+			return nil, "", fmt.Errorf("vault: invalid key name in listing at '%s'", location)
+		}
+		names = append(names, name)
 	}
 	return keystore.List(names, prefix, n)
 }
