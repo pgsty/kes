@@ -27,9 +27,9 @@
 ## Release 20261216000000
 
 PGSTY KES `RELEASE.2026-12-16T00-00-00Z` uses package version
-`20261216000000.0.0` and Go 1.27.5. See [GitHub Releases](https://github.com/pgsty/kes/releases)
-for published assets. The installation examples below use the
-[previous stable build](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-12-07T07-00-00Z).
+`20261216000000.0.0` and Go 1.27.5. Download packages and checksums from the
+[GitHub release](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-12-16T00-00-00Z).
+Read the [migration and rollback guidance](https://silo.pgsty.com/release/kes/20261216/#upgrade) before upgrading.
 
 - This version reads and writes keys after OpenBao/Vault Transit rotation.
   Retain older wrapping key versions. KV v2 still reads the original key version.
@@ -115,8 +115,8 @@ Download a versioned artifact from [GitHub Releases](https://github.com/pgsty/ke
 For example, download and verify the Linux amd64 archive:
 
 ```bash
-tag=RELEASE.2026-12-07T07-00-00Z
-version=20261207070000.0.0
+tag=RELEASE.2026-12-16T00-00-00Z
+version=20261216000000.0.0
 archive="kes_${version}_linux_amd64.tar.gz"
 base="https://github.com/pgsty/kes/releases/download/${tag}"
 curl -fLO "${base}/${archive}"
@@ -129,10 +129,10 @@ tar -xzf "${archive}" kes
 For containers, pin the version in deployments:
 
 ```bash
-docker run --rm pgsty/kes:RELEASE.2026-12-07T07-00-00Z --version
+docker run --rm pgsty/kes:RELEASE.2026-12-16T00-00-00Z --version
 docker run -d --name kes -p 7373:7373 \
   -v "$PWD/config:/etc/kes:ro" \
-  pgsty/kes:RELEASE.2026-12-07T07-00-00Z \
+  pgsty/kes:RELEASE.2026-12-16T00-00-00Z \
   server --config /etc/kes/server-config.yaml
 ```
 
