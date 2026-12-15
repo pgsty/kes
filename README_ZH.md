@@ -24,15 +24,18 @@
 > [!IMPORTANT]
 > **PGSTY KES** 是面向 SILO 生态、在 [`pgsty/kes`](https://github.com/pgsty/kes) 独立维护的开源 [MinIO KES](https://github.com/minio/kes) 社区分支。本项目与 MinIO, Inc. 不存在隶属、背书或赞助关系；文中使用 “MinIO” 仅用于说明上游项目、原作者及兼容性标识。
 
-## 版本 20261207070000
+## 版本 20261216000000
 
-**[20261207070000.0.0](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-12-07T07-00-00Z)** 是当前 PGSTY KES 发行版。Git 与容器标签为 `RELEASE.2026-12-07T07-00-00Z`，软件包版本为 `20261207070000.0.0`，与 SILO、mcli 的命名规则一致。
+PGSTY KES `RELEASE.2026-12-16T00-00-00Z` 的软件包版本为 `20261216000000.0.0`，使用 Go 1.27.5 构建。已发布的制品见 [GitHub Releases](https://github.com/pgsty/kes/releases)。下方安装示例沿用[上一稳定版](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-12-07T07-00-00Z)。
 
-本版使用 Go 1.27.4 构建，升级 Go 与云端密钥存储依赖，刷新 UBI 9.8 构建与运行基础镜像，采用 GoReleaser 2.20.4 打包发布制品，并扩展了 AWS Secrets Manager 凭据选择、端点配置与重试的隔离回归测试，同时完整保留 KES API、配置与已存密钥。升级和回滚测试覆盖 SILO 搭配 OpenBao KV v2，以及 Moto Secrets Manager 模拟器。具体变更与验收范围见 [GitHub 发行页](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-12-07T07-00-00Z) 和[双语发布说明](https://silo.pgsty.com/zh/release/kes-20261207/)。
+- OpenBao 和 Vault 的 Transit 包装密钥轮换后可以继续创建和读取密钥。请保留历史包装版本，KV v2 仍读取原密钥的第一个版本。请在所有 KES 节点升级并结束回退窗口后再轮换 Transit。旧版 20261207070000 无法读取由 Transit v2 及以后版本包装的记录。
+- 密钥清单跨页保留原始过滤条件，JSON 空列表返回数组。状态与审计耗时统一按纳秒输出，与 Go SDK 一致。
+- `kes migrate --to` 逐项验证源记录并读回副本，目标端需要读取权限。优先使用空库，也可用 `--merge` 跳过冲突。仅文件系统目标支持 `--force` 替换，先写临时文件再改名。其他后端遇到冲突会停止并保留原密钥。中断前已完成的复制仍然保留。迁往 KMS 时只导入加密密钥，不含 HMAC 密钥。
+- 默认缓存有效期为 5 分钟，空闲期限为 30 秒，离线期限从探测失败开始计算。实时日志订阅积压到队列上限后会断开，长期留存请使用服务端审计日志。
 
 <a id="overview"></a>
 
-完整发布说明：[中文](https://silo.pgsty.com/zh/release/kes-20261207/) · [English](https://silo.pgsty.com/release/kes-20261207/)。另见 [SILO—KES—OpenBao 设计](https://silo.pgsty.com/zh/blog/design/kes-openbao/)与[下载页](https://silo.pgsty.com/zh/download/#kes)。KES 按需独立发布和部署，不嵌入 SILO Server。
+另见 [SILO 与 OpenBao 集成设计](https://silo.pgsty.com/zh/blog/design/kes-openbao/)和[下载页面](https://silo.pgsty.com/zh/download/#kes)。KES 是独立可选服务。
 
 ## 概述
 

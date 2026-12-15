@@ -12,7 +12,7 @@ All four workflows run on pull requests and pushes to `main`:
 - **Go**: branding and attribution checks, build, vet, lint, and unit tests
   on Linux, macOS and Windows.
 - **VulnCheck**: reachable Go vulnerabilities; also runs weekly.
-- **KMS Compatibility**: OpenBao KV v2 and released SILO 20261018, 20260916
+- **KMS Compatibility**: OpenBao KV v2 and released SILO 20261207, 20261018, 20260916
   and 20260903 servers, including reading objects written through the last
   PGSTY KES release after an upgrade. The baseline archive and checksum manifest
   are verified against their GitHub build attestations before use.
@@ -43,7 +43,7 @@ commit; `KES_BASELINE` must point to a binary built before the SDK migration.
 
 ## Local build rehearsal
 
-Use the Go toolchain in `go.mod`, GoReleaser 2.20.4 and nFPM 2.48.0. Package
+Use the Go toolchain in `go.mod`, GoReleaser 2.20.6 and nFPM 2.48.0. Package
 verification in the workflow additionally uses `rpm`, `dpkg-deb` and binutils
 on Linux. The provenance check requires a committed, clean checkout.
 

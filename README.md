@@ -24,13 +24,30 @@
 > [!IMPORTANT]
 > **PGSTY KES** is an independent, community-maintained fork of the open-source [MinIO KES](https://github.com/minio/kes), maintained in [`pgsty/kes`](https://github.com/pgsty/kes) for the SILO ecosystem. It is not affiliated with, endorsed by, or sponsored by MinIO, Inc. References to MinIO identify the upstream project, its authors or compatibility identifiers.
 
-## Release 20261207070000
+## Release 20261216000000
 
-**[20261207070000.0.0](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-12-07T07-00-00Z)** is the current PGSTY KES release. The Git and container tag is `RELEASE.2026-12-07T07-00-00Z`; the package version is `20261207070000.0.0`, following SILO and mcli.
+PGSTY KES `RELEASE.2026-12-16T00-00-00Z` uses package version
+`20261216000000.0.0` and Go 1.27.5. See [GitHub Releases](https://github.com/pgsty/kes/releases)
+for published assets. The installation examples below use the
+[previous stable build](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-12-07T07-00-00Z).
 
-This release builds with Go 1.27.4, refreshes Go and cloud keystore dependencies alongside updated UBI 9.8 build and runtime images, packages releases with GoReleaser 2.20.4, and extends isolated AWS Secrets Manager credential, endpoint, and retry coverage. It preserves the KES API, configuration and stored keys. Upgrade and rollback tests cover SILO with OpenBao KV v2 and the Moto Secrets Manager emulator. See the [GitHub release](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-12-07T07-00-00Z) and the [bilingual release notes](https://silo.pgsty.com/release/kes-20261207/) for changes and validation scope.
+- This version reads and writes keys after OpenBao/Vault Transit rotation.
+  Retain older wrapping key versions. KV v2 still reads the original key version.
+  Upgrade every KES node and end the rollback window before rotating Transit.
+  KES 20261207070000 cannot read records wrapped with Transit v2 or later.
+- Key listings preserve the filter across pages. JSON lists return an array
+  even when empty. Status and audit durations use nanoseconds, matching the Go SDK.
+- `kes migrate --to` validates each record and reads back each copy. Grant read
+  permission on the destination. Use a fresh store or `--merge` to skip conflicts.
+  Only filesystem targets support `--force` replacement, using a staged file.
+  Other targets stop at a conflict and keep existing keys. Completed copies
+  remain if migration stops. KMS imports the encryption key without its HMAC key.
+- The default cache expiry is five minutes with a 30-second idle window.
+  An offline window starts when a probe fails. Slow live log subscribers
+  are disconnected when their queue fills. Use the server audit log for retention.
 
-Full release notes: [English](https://silo.pgsty.com/release/kes-20261207/) · [中文](https://silo.pgsty.com/zh/release/kes-20261207/). See the [SILO–KES–OpenBao design](https://silo.pgsty.com/blog/design/kes-openbao/) and [download page](https://silo.pgsty.com/download/#kes). KES is independently released; it is optional and is not embedded in the SILO Server.
+See the [SILO–KES–OpenBao design](https://silo.pgsty.com/blog/design/kes-openbao/) and
+[download page](https://silo.pgsty.com/download/#kes). KES is an optional, separate service.
 
 <a id="what-is-kes"></a>
 

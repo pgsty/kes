@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        silo: [RELEASE.2026-10-18T00-00-00Z, RELEASE.2026-09-16T00-00-00Z, RELEASE.2026-09-03T13-18-01Z]
+        silo: [RELEASE.2026-12-07T07-00-00Z, RELEASE.2026-10-18T00-00-00Z, RELEASE.2026-09-16T00-00-00Z, RELEASE.2026-09-03T13-18-01Z]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -34,10 +34,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag=RELEASE.2026-10-18T00-00-00Z
-          commit=2f7e741db905d7ea755967b29666657d819d7ad0
-          archive=kes_20261018000000.0.0_linux_amd64.tar.gz
-          checksums=kes_20261018000000.0.0_checksums.txt
+          tag=RELEASE.2026-12-07T07-00-00Z
+          commit=227f3239e0d13592ab7cced8f31c8e455e38aaf9
+          archive=kes_20261207070000.0.0_linux_amd64.tar.gz
+          checksums=kes_20261207070000.0.0_checksums.txt
           baseline_dir="$RUNNER_TEMP/kes-baseline"
           mkdir -p "$baseline_dir"
           gh release download "$tag" --repo pgsty/kes --dir "$baseline_dir" \
@@ -79,7 +79,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        silo: [RELEASE.2026-10-18T00-00-00Z, RELEASE.2026-09-16T00-00-00Z, RELEASE.2026-09-03T13-18-01Z]
+        silo: [RELEASE.2026-12-07T07-00-00Z, RELEASE.2026-10-18T00-00-00Z, RELEASE.2026-09-16T00-00-00Z, RELEASE.2026-09-03T13-18-01Z]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
