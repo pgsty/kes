@@ -123,6 +123,7 @@ func (a *AuditLogHandler) Handle(ctx context.Context, r AuditRecord) error {
 // the AuditLog API, the logger also sends the AuditRecord to these
 // clients.
 type auditLogger struct {
+	event func()
 	h     AuditHandler
 	level slog.Leveler
 
@@ -132,10 +133,11 @@ type auditLogger struct {
 // newAuditLogger returns a new auditLogger passing AuditRecords to h.
 // A record is only sent to clients subscribed to the AuditLog API if
 // its log level is >= level.
-func newAuditLogger(h AuditHandler, level slog.Leveler) *auditLogger {
+func newAuditLogger(h AuditHandler, level slog.Leveler, event func()) *auditLogger {
 	return &auditLogger{
 		h:     h,
 		level: level,
+		event: event,
 		out:   &api.Multicast{},
 	}
 }
@@ -153,10 +155,11 @@ func (a *auditLogger) Log(msg string, statusCode int, req *api.Request) {
 		return
 	}
 
+	a.event()
 	now := time.Now()
 	remoteIP, _ := netip.ParseAddrPort(req.RemoteAddr)
 	r := AuditRecord{
-		Time:         time.Now(),
+		Time:         now,
 		Method:       req.Method,
 		Path:         req.URL.Path,
 		Identity:     req.Identity,
@@ -182,7 +185,7 @@ func (a *auditLogger) Log(msg string, statusCode int, req *api.Request) {
 		},
 		Response: api.AuditLogResponse{
 			StatusCode: r.StatusCode,
-			Time:       r.ResponseTime.Milliseconds(),
+			Time:       r.ResponseTime.Nanoseconds(),
 		},
 	})
 }

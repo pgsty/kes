@@ -5,8 +5,11 @@
 package cache
 
 import (
+	"context"
 	"sync"
 	"sync/atomic"
+
+	"golang.org/x/sync/semaphore"
 )
 
 // A Barrier is a mutual exclusion lock per key K.
@@ -19,18 +22,36 @@ type Barrier[K comparable] struct {
 	keys map[K]*barrier
 }
 
-// Lock locks the key.
-//
-// If the key is already in use, the calling goroutine
-// blocks until the key is available.
-func (b *Barrier[K]) Lock(key K) { b.add(key).Lock() }
+// A writer acquires every permit. Readers acquire one each. The weighted
+// semaphore lets both kinds of waiters leave as soon as their request ends.
+const writerWeight = 1 << 30
 
-// RLock acquires shared access to key. Readers of the same key can run
-// concurrently while creation and deletion require an exclusive lock.
+// Lock acquires exclusive access to key.
+func (b *Barrier[K]) Lock(key K) { _ = b.LockContext(context.Background(), key) }
+
+// LockContext acquires exclusive access or returns the context error.
+func (b *Barrier[K]) LockContext(ctx context.Context, key K) error {
+	if err := b.add(key).gate.Acquire(ctx, writerWeight); err != nil {
+		b.remove(key)
+		return err
+	}
+	return nil
+}
+
+// RLock acquires a read lock and orders publications for this key.
 func (b *Barrier[K]) RLock(key K) Read {
+	read, _ := b.RLockContext(context.Background(), key)
+	return read
+}
+
+// RLockContext acquires a read lock or returns the context error.
+func (b *Barrier[K]) RLockContext(ctx context.Context, key K) (Read, error) {
 	m := b.add(key)
-	m.RLock()
-	return Read{m: m, seq: m.started.Add(1)}
+	if err := m.gate.Acquire(ctx, 1); err != nil {
+		b.remove(key)
+		return Read{}, err
+	}
+	return Read{m: m, seq: m.started.Add(1)}, nil
 }
 
 // A Read orders publications by the start of each overlapping read.
@@ -54,7 +75,7 @@ func (r Read) Publish(f func()) bool {
 }
 
 // RUnlock releases a shared lock on key.
-func (b *Barrier[K]) RUnlock(key K) { b.remove(key).RUnlock() }
+func (b *Barrier[K]) RUnlock(key K) { b.remove(key).gate.Release(1) }
 
 // Unlock unlocks the key.
 // It is a run-time error if the key is not locked on entry
@@ -63,7 +84,7 @@ func (b *Barrier[K]) RUnlock(key K) { b.remove(key).RUnlock() }
 // A Barrier is not associated with a particular goroutine.
 // It is allowed for one goroutine to lock one Barrier key
 // and then arrange for another goroutine to unlock this key.
-func (b *Barrier[K]) Unlock(key K) { b.remove(key).Unlock() }
+func (b *Barrier[K]) Unlock(key K) { b.remove(key).gate.Release(writerWeight) }
 
 // add adds a new barrier for the given key, if non exist,
 // or returns the existing barrier.
@@ -76,7 +97,7 @@ func (b *Barrier[K]) add(key K) *barrier {
 		if b.keys == nil {
 			b.keys = make(map[K]*barrier)
 		}
-		m = new(barrier)
+		m = &barrier{gate: semaphore.NewWeighted(writerWeight)}
 		b.keys[key] = m
 	}
 
@@ -106,7 +127,7 @@ func (b *Barrier[K]) remove(key K) *barrier {
 }
 
 type barrier struct {
-	sync.RWMutex
+	gate *semaphore.Weighted
 
 	started   atomic.Uint64
 	mu        sync.Mutex

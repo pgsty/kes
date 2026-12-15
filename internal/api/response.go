@@ -25,7 +25,8 @@ type StatusResponse struct {
 	HeapAlloc  uint64 `json:"mem_heap_used"`
 	StackAlloc uint64 `json:"mem_stack_used"`
 
-	KeyStoreLatency     int64 `json:"keystore_latency,omitempty"` // In microseconds
+	KeyStoreLatency     int64 `json:"keystore_latency,omitempty"` // In nanoseconds, as in kms-go/kes.State
+	KeyStoreUnavailable bool  `json:"keystore_unavailable,omitempty"`
 	KeyStoreUnreachable bool  `json:"keystore_unreachable,omitempty"`
 }
 
@@ -142,7 +143,7 @@ type AuditLogRequest struct {
 // AuditLogResponse describes a server response in an AuditLogEvent.
 type AuditLogResponse struct {
 	StatusCode int   `json:"code"`
-	Time       int64 `json:"time"` // In microseconds
+	Time       int64 `json:"time"` // In nanoseconds, as in kms-go/kes.AuditEvent
 }
 
 // ErrorLogEvent is sent to clients (as stream of events) when they subscribe to the ErrorLog API.

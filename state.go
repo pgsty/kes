@@ -41,6 +41,13 @@ type identityEntry struct {
 }
 
 func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.Metrics) (*http.ServeMux, map[string]api.Route) {
+	keyOperation := func(action string, h api.HandlerFunc) api.Handler {
+		return metrics.Measure(func(resp *api.Response, req *api.Request) {
+			h(resp, req)
+			s.state.Load().Audit.Log(action, resp.Status(), req)
+		})
+	}
+
 	routes := map[string]api.Route{
 		api.PathVersion: {
 			Method:  http.MethodGet,
@@ -89,7 +96,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 0,
 			Timeout: 15 * time.Second,
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.Latency(metrics.Count(api.HandlerFunc(s.createKey))),
+			Handler: keyOperation("create key", s.createKey),
 		},
 		api.PathKeyImport: {
 			Method:  http.MethodPut,
@@ -97,7 +104,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 1 * mem.MB,
 			Timeout: 15 * time.Second,
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.Latency(metrics.Count(api.HandlerFunc(s.importKey))),
+			Handler: keyOperation("import key", s.importKey),
 		},
 		api.PathKeyDescribe: {
 			Method:  http.MethodGet,
@@ -105,7 +112,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 0,
 			Timeout: 15 * time.Second,
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.Latency(metrics.Count(api.HandlerFunc(s.describeKey))),
+			Handler: keyOperation("describe key", s.describeKey),
 		},
 		api.PathKeyList: {
 			Method:  http.MethodGet,
@@ -113,7 +120,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 0,
 			Timeout: 15 * time.Second,
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.Latency(metrics.Count(api.HandlerFunc(s.listKeys))),
+			Handler: keyOperation("list keys", s.listKeys),
 		},
 		api.PathKeyDelete: {
 			Method:  http.MethodDelete,
@@ -121,7 +128,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 0,
 			Timeout: 15 * time.Second,
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.Latency(metrics.Count(api.HandlerFunc(s.deleteKey))),
+			Handler: keyOperation("delete key", s.deleteKey),
 		},
 		api.PathKeyEncrypt: {
 			Method:  http.MethodPut,
@@ -129,7 +136,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 1 * mem.MB,
 			Timeout: 15 * time.Second,
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.Latency(metrics.Count(api.HandlerFunc(s.encryptKey))),
+			Handler: keyOperation("encrypt", s.encryptKey),
 		},
 		api.PathKeyGenerate: {
 			Method:  http.MethodPut,
@@ -137,7 +144,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 1 * mem.MB,
 			Timeout: 15 * time.Second,
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.Latency(metrics.Count(api.HandlerFunc(s.generateKey))),
+			Handler: keyOperation("generate data key", s.generateKey),
 		},
 		api.PathKeyDecrypt: {
 			Method:  http.MethodPut,
@@ -145,7 +152,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 1 * mem.MB,
 			Timeout: 15 * time.Second,
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.Latency(metrics.Count(api.HandlerFunc(s.decryptKey))),
+			Handler: keyOperation("decrypt", s.decryptKey),
 		},
 		api.PathKeyHMAC: {
 			Method:  http.MethodPut,
@@ -153,7 +160,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 1 * mem.MB,
 			Timeout: 15 * time.Second,
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.Latency(metrics.Count(api.HandlerFunc(s.hmacKey))),
+			Handler: keyOperation("compute HMAC", s.hmacKey),
 		},
 
 		api.PathPolicyDescribe: {
@@ -162,7 +169,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 0,
 			Timeout: 15 * time.Second,
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.Latency(metrics.Count(api.HandlerFunc(s.describePolicy))),
+			Handler: metrics.Measure(s.describePolicy),
 		},
 		api.PathPolicyRead: {
 			Method:  http.MethodGet,
@@ -170,7 +177,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 0,
 			Timeout: 15 * time.Second,
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.Latency(metrics.Count(api.HandlerFunc(s.readPolicy))),
+			Handler: metrics.Measure(s.readPolicy),
 		},
 		api.PathPolicyList: {
 			Method:  http.MethodGet,
@@ -178,7 +185,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 0,
 			Timeout: 15 * time.Second,
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.Latency(metrics.Count(api.HandlerFunc(s.listPolicies))),
+			Handler: metrics.Measure(s.listPolicies),
 		},
 
 		api.PathIdentityDescribe: {
@@ -187,7 +194,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 0,
 			Timeout: 15 * time.Second,
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.Latency(metrics.Count(api.HandlerFunc(s.describeIdentity))),
+			Handler: metrics.Measure(s.describeIdentity),
 		},
 		api.PathIdentityList: {
 			Method:  http.MethodGet,
@@ -195,7 +202,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 0,
 			Timeout: 15 * time.Second,
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.Latency(metrics.Count(api.HandlerFunc(s.listIdentities))),
+			Handler: metrics.Measure(s.listIdentities),
 		},
 		api.PathIdentitySelfDescribe: {
 			Method:  http.MethodGet,
@@ -203,7 +210,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 0,
 			Timeout: 15 * time.Second,
 			Auth:    insecureIdentifyOnly{}, // Anyone can use the self-describe API as long as a client cert is provided
-			Handler: metrics.Latency(metrics.Count(api.HandlerFunc(s.selfDescribeIdentity))),
+			Handler: metrics.Measure(s.selfDescribeIdentity),
 		},
 
 		api.PathLogError: {
@@ -212,7 +219,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 0,
 			Timeout: 0, // No timeout
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.ErrorEventCounter(api.HandlerFunc(s.logError)),
+			Handler: api.HandlerFunc(s.logError),
 		},
 		api.PathLogAudit: {
 			Method:  http.MethodGet,
@@ -220,7 +227,7 @@ func initRoutes(s *Server, routeConfig map[string]RouteConfig, metrics *metric.M
 			MaxBody: 0,
 			Timeout: 0, // No timeout
 			Auth:    (*verifyIdentity)(&s.state),
-			Handler: metrics.AuditEventCounter(api.HandlerFunc(s.logAudit)),
+			Handler: api.HandlerFunc(s.logAudit),
 		},
 	}
 

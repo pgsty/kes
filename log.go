@@ -22,6 +22,7 @@ import (
 // Second, they are sent to clients, that have subscribed to the
 // ErrorLog API, if any.
 type logHandler struct {
+	event func()
 	h     slog.Handler
 	level slog.Leveler
 
@@ -33,10 +34,11 @@ type logHandler struct {
 //
 // A record is only sent to clients subscribed to the ErrorLog API if
 // its log level is >= level.
-func newLogHandler(h slog.Handler, level slog.Leveler) *logHandler {
+func newLogHandler(h slog.Handler, level slog.Leveler, event func()) *logHandler {
 	handler := &logHandler{
 		h:     h,
 		level: level,
+		event: event,
 		out:   &api.Multicast{},
 	}
 	handler.text = slog.NewTextHandler(handler.out, &slog.HandlerOptions{
@@ -54,8 +56,9 @@ func (h *logHandler) Enabled(ctx context.Context, level slog.Level) bool {
 // Handle handles r by passing it first to the custom/default handler and
 // then sending it to all clients subscribed to the ErrorLog API.
 func (h *logHandler) Handle(ctx context.Context, r slog.Record) error {
+	h.event()
 	var err error
-	if r.Level >= h.level.Level() {
+	if r.Level >= h.level.Level() && h.h.Enabled(ctx, r.Level) {
 		err = h.h.Handle(ctx, r)
 	}
 	if h.out.Num() > 0 && h.text.Enabled(ctx, r.Level) {
@@ -71,9 +74,11 @@ func (h *logHandler) Handle(ctx context.Context, r slog.Record) error {
 // The Handler owns the slice: it may retain, modify or discard it.
 func (h *logHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 	return &logHandler{
-		h:    h.h.WithAttrs(attrs),
-		text: h.text.WithAttrs(attrs),
-		out:  h.out, // Share all connections to clients
+		level: h.level,
+		event: h.event,
+		h:     h.h.WithAttrs(attrs),
+		text:  h.text.WithAttrs(attrs),
+		out:   h.out, // Share all connections to clients
 	}
 }
 
@@ -81,11 +86,10 @@ func (h *logHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 // the receiver's existing groups.
 func (h *logHandler) WithGroup(name string) slog.Handler {
 	return &logHandler{
-		h:    h.h.WithGroup(name),
-		text: h.text.WithGroup(name),
-		out:  h.out, // Share all connections to clients
+		level: h.level,
+		event: h.event,
+		h:     h.h.WithGroup(name),
+		text:  h.text.WithGroup(name),
+		out:   h.out, // Share all connections to clients
 	}
 }
-
-// Handler returns the underlying custom/default slog.Handler.
-func (h *logHandler) Handler() slog.Handler { return h.h }

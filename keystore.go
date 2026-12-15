@@ -65,7 +65,7 @@ type KeyStoreState struct {
 // from different go routines. It is optimized for reads but not
 // well-suited for many writes/deletes.
 type MemKeyStore struct {
-	keys cache.Cow[string, []byte]
+	keys cache.Map[string, []byte]
 }
 
 var _ KeyStore = (*MemKeyStore)(nil) // compiler check
@@ -128,59 +128,63 @@ func (ks *MemKeyStore) Close() error { return nil }
 // associated resources.
 func newCache(store KeyStore, conf *CacheConfig) *keyCache {
 	ctx, stop := context.WithCancel(context.Background())
-	c := &keyCache{
-		store: store,
-		stop:  stop,
+	c := &keyCache{store: store, stop: stop, disabled: conf == nil}
+	if conf == nil {
+		return c
 	}
-
-	expiryOffline := conf.ExpiryOffline
-	go c.gc(ctx, conf.Expiry, func() {
-		if offline := c.offline.Load(); !offline || expiryOffline <= 0 {
-			c.cache.DeleteAll()
-		}
-	})
-	go c.gc(ctx, conf.ExpiryUnused/2, func() {
-		if offline := c.offline.Load(); !offline || conf.ExpiryOffline <= 0 {
-			c.cache.DeleteFunc(func(_ string, e *cacheEntry) bool {
-				// We remove an entry if it isn't marked as used.
-				// We also change all other entries to unused such
-				// that they get evicted on the next GC run unless
-				// they're used in between.
-				//
-				// Therefore, we try to switch the Used flag from
-				// true (used) to flase (unused). If this succeeds,
-				// the entry was in fact marked as used and must
-				// not be removed. Otherwise, the entry wasn't marked
-				// as used and we should evict it.
-				return !e.Used.CompareAndSwap(true, false)
-			})
-		}
-	})
-	go c.gc(ctx, conf.ExpiryOffline, func() {
-		if offline := c.offline.Load(); offline && expiryOffline > 0 {
-			c.cache.DeleteAll()
-		}
-	})
-	go c.gc(ctx, 10*time.Second, func() {
-		_, err := c.store.Status(ctx)
-		if err != nil && !errors.Is(err, context.Canceled) {
-			c.offline.Store(true)
-		} else {
-			c.offline.Store(false)
-		}
-	})
+	expiry, unused, offline := conf.Expiry, conf.ExpiryUnused, conf.ExpiryOffline
+	if expiry > 0 {
+		go c.gc(ctx, expiry, func() {
+			if !c.offline.Load() {
+				c.cache.DeleteAll()
+			}
+		})
+	}
+	if unused > 0 && (expiry <= 0 || unused <= expiry) {
+		go c.gc(ctx, unused/2, func() {
+			if !c.offline.Load() {
+				c.cache.DeleteFunc(func(_ string, e *cacheEntry) bool { return !e.Used.Swap(false) })
+			}
+		})
+	}
+	if offline > 0 {
+		go c.monitor(ctx, offline)
+	}
 	return c
+}
+
+// Start the offline window at the first failed probe, not at server startup.
+// A successful probe ends that window, so a later failure has its own timer.
+func (c *keyCache) monitor(ctx context.Context, expiry time.Duration) {
+	const interval = 10 * time.Second
+	var timer *time.Timer
+	c.gc(ctx, interval, func() {
+		probe, cancel := context.WithTimeout(ctx, interval)
+		_, err := c.store.Status(probe)
+		cancel()
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			if c.offline.Swap(false) {
+				timer.Stop()
+			}
+		} else if !c.offline.Swap(true) {
+			timer = time.AfterFunc(expiry, c.cache.DeleteAll)
+		}
+	})
+	if timer != nil {
+		timer.Stop()
+	}
 }
 
 // keyCache is an in-memory cache for keys fetched from a Keystore.
 // A keyCache runs a background garbage collector that periodically
 // evicts cache entries based on a CacheConfig.
-//
-// It uses lock-free concurrency primitives to optimize for fast
-// concurrent reads.
 type keyCache struct {
-	store KeyStore
-	cache cache.Cow[string, *cacheEntry]
+	disabled bool
+	store    KeyStore
+	cache    cache.Map[string, *cacheEntry]
 
 	// Serialize mutations and cold cache fills by name. Authoritative
 	// reads can run concurrently but cannot race a local mutation.
@@ -198,14 +202,8 @@ type cacheEntry struct {
 	Used atomic.Bool
 }
 
-// Status returns the current state of the underlying KeyStore.
-//
-// It immediately returns an error if the backend keystore is not
-// reachable and offline caching is enabled.
+// Status always probes the store. A cached failure must not hide recovery.
 func (c *keyCache) Status(ctx context.Context) (KeyStoreState, error) {
-	if c.offline.Load() {
-		return KeyStoreState{}, &keystore.ErrUnreachable{Err: errors.New("keystore is offline")}
-	}
 	return c.store.Status(ctx)
 }
 
@@ -217,7 +215,9 @@ func (c *keyCache) Create(ctx context.Context, name string, key crypto.KeyVersio
 		return err
 	}
 
-	c.barrier.Lock(name)
+	if err := c.barrier.LockContext(ctx, name); err != nil {
+		return err
+	}
 	defer c.barrier.Unlock(name)
 
 	err = c.store.Create(ctx, name, b)
@@ -239,7 +239,9 @@ func (c *keyCache) Create(ctx context.Context, name string, key crypto.KeyVersio
 // cache. It may return either no error or kes.ErrKeyNotFound if no
 // such entry exists.
 func (c *keyCache) Delete(ctx context.Context, name string) error {
-	c.barrier.Lock(name)
+	if err := c.barrier.LockContext(ctx, name); err != nil {
+		return err
+	}
 	defer c.barrier.Unlock(name)
 
 	err := c.store.Delete(ctx, name)
@@ -253,7 +255,10 @@ func (c *keyCache) Delete(ctx context.Context, name string) error {
 // Never fall back to a cached key for these operations, even when offline.
 func (c *keyCache) Current(ctx context.Context, name string) (crypto.KeyVersion, error) {
 	key, err := func() (crypto.KeyVersion, error) {
-		read := c.barrier.RLock(name)
+		read, lockErr := c.barrier.RLockContext(ctx, name)
+		if lockErr != nil {
+			return crypto.KeyVersion{}, lockErr
+		}
 		defer c.barrier.RUnlock(name)
 		return c.load(ctx, name, &read)
 	}()
@@ -263,7 +268,9 @@ func (c *keyCache) Current(ctx context.Context, name string) (crypto.KeyVersion,
 
 	// Concurrent reads disagreed. Resolve the ordering with one fresh
 	// read, serialized against both other reads and local changes.
-	c.barrier.Lock(name)
+	if err := c.barrier.LockContext(ctx, name); err != nil {
+		return crypto.KeyVersion{}, err
+	}
 	defer c.barrier.Unlock(name)
 	return c.load(ctx, name, nil)
 }
@@ -277,7 +284,9 @@ func (c *keyCache) Get(ctx context.Context, name string) (crypto.KeyVersion, err
 	}
 
 	// Coalesce concurrent decryption misses for this name.
-	c.barrier.Lock(name)
+	if err := c.barrier.LockContext(ctx, name); err != nil {
+		return crypto.KeyVersion{}, err
+	}
 	defer c.barrier.Unlock(name)
 
 	// Check the cache again, a previous request might have fetched the key
@@ -309,6 +318,9 @@ func (c *keyCache) load(ctx context.Context, name string, read *cache.Read) (cry
 		k, err = crypto.ParseKeyVersion(b)
 	}
 
+	if c.disabled {
+		return k, err
+	}
 	publish := func() {
 		if err != nil {
 			c.cache.Delete(name)

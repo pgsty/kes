@@ -5,6 +5,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -106,7 +107,11 @@ func (ro Route) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// Set a timeout.
 	if ro.Timeout > 0 {
-		if err := http.NewResponseController(w).SetWriteDeadline(time.Now().Add(ro.Timeout)); err != nil {
+		deadline := received.Add(ro.Timeout)
+		ctx, cancel := context.WithDeadline(r.Context(), deadline)
+		defer cancel()
+		r = r.WithContext(ctx)
+		if err := http.NewResponseController(w).SetWriteDeadline(deadline); err != nil {
 			if errors.Is(err, http.ErrNotSupported) {
 				Failf(resp, http.StatusInternalServerError, "route '%s' does not support timeouts", ro.Path)
 				return
@@ -209,6 +214,33 @@ func (r *Request) LogValue() slog.Value {
 // Response is an API response.
 type Response struct {
 	http.ResponseWriter
+	status int
+}
+
+// Status returns the first final status sent to the client.
+func (r *Response) Status() int {
+	if r.status == 0 {
+		return http.StatusOK
+	}
+	return r.status
+}
+
+// WriteHeader records only the first final status, as net/http does.
+func (r *Response) WriteHeader(status int) {
+	if r.status != 0 {
+		return
+	}
+	if status >= 200 {
+		r.status = status
+	}
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *Response) Write(p []byte) (int, error) {
+	if r.status == 0 {
+		r.WriteHeader(http.StatusOK)
+	}
+	return r.ResponseWriter.Write(p)
 }
 
 var (

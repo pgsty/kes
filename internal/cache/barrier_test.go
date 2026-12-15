@@ -5,6 +5,8 @@
 package cache
 
 import (
+	"context"
+	"errors"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -82,5 +84,26 @@ func TestBarrierReadPublication(t *testing.T) {
 	b.RUnlock("key")
 	if len(b.keys) != 0 {
 		t.Fatal("retained a completed read")
+	}
+}
+
+func TestCanceledBarrierWait(t *testing.T) {
+	var b Barrier[string]
+	b.Lock("held")
+	defer b.Unlock("held")
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 2)
+	go func() { done <- b.LockContext(ctx, "held") }()
+	go func() { _, err := b.RLockContext(ctx, "held"); done <- err }()
+	cancel()
+	for range 2 {
+		select {
+		case err := <-done:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("got %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("waiting for a key lock ignored cancellation")
+		}
 	}
 }

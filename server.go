@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -26,7 +25,6 @@ import (
 	"github.com/minio/kes/internal/crypto"
 	"github.com/minio/kes/internal/fips"
 	"github.com/minio/kes/internal/headers"
-	"github.com/minio/kes/internal/https"
 	"github.com/minio/kes/internal/keystore"
 	"github.com/minio/kes/internal/metric"
 	"github.com/minio/kes/internal/sys"
@@ -247,19 +245,20 @@ func (s *Server) Update(conf *Config) (io.Closer, error) {
 
 	err = createPredefinedKeys(context.Background(), conf, state)
 	if err != nil {
+		state.Keys.stop() // The caller still owns the store on failure.
 		return nil, err
 	}
 
-	if conf.ErrorLog != nil && conf.ErrorLog != state.LogHandler.Handler() {
-		state.LogHandler = &logHandler{
-			h:    conf.ErrorLog,
-			text: state.LogHandler.text,
-			out:  state.LogHandler.out,
-		}
+	if conf.ErrorLog != nil {
+		handler := *old.LogHandler
+		handler.h = conf.ErrorLog
+		state.LogHandler = &handler
 		state.Log = slog.New(state.LogHandler)
 	}
 	if conf.AuditLog != nil {
-		state.Audit.h = conf.AuditLog
+		audit := *old.Audit
+		audit.h = conf.AuditLog
+		state.Audit = &audit
 	}
 
 	mux, routes := initRoutes(s, conf.Routes, state.Metrics)
@@ -414,6 +413,7 @@ func (s *Server) listen(ctx context.Context, ln net.Listener, conf *Config) (net
 
 	err = createPredefinedKeys(ctx, conf, state)
 	if err != nil {
+		state.Keys.stop() // The caller still owns the store on failure.
 		return nil, err
 	}
 
@@ -422,18 +422,18 @@ func (s *Server) listen(ctx context.Context, ln net.Listener, conf *Config) (net
 			slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
 				Level: &s.ErrLevel,
 			}),
-			&s.ErrLevel,
+			&s.ErrLevel, state.Metrics.ErrorEvent,
 		)
 	} else {
-		state.LogHandler = newLogHandler(conf.ErrorLog, &s.ErrLevel)
+		state.LogHandler = newLogHandler(conf.ErrorLog, &s.ErrLevel, state.Metrics.ErrorEvent)
 	}
 	state.Log = slog.New(state.LogHandler)
 
 	if conf.AuditLog == nil {
 		handler := slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: &s.AuditLevel})
-		state.Audit = newAuditLogger(&AuditLogHandler{Handler: handler}, &s.AuditLevel)
+		state.Audit = newAuditLogger(&AuditLogHandler{Handler: handler}, &s.AuditLevel, state.Metrics.AuditEvent)
 	} else {
-		state.Audit = newAuditLogger(conf.AuditLog, &s.AuditLevel)
+		state.Audit = newAuditLogger(conf.AuditLog, &s.AuditLevel, state.Metrics.AuditEvent)
 	}
 
 	mux, routes := initRoutes(s, conf.Routes, state.Metrics)
@@ -475,15 +475,22 @@ func createPredefinedKeys(ctx context.Context, conf *Config, state *serverState)
 			if err != nil {
 				return err
 			}
-			if err = state.Keys.Create(ctx, k.Name, crypto.KeyVersion{
+			// Use the same per-key bound as the create API. A reload can
+			// start without a request deadline.
+			op, cancel := context.WithTimeout(ctx, 15*time.Second)
+			err = state.Keys.Create(op, k.Name, crypto.KeyVersion{
 				Key:       key,
 				HMACKey:   hmac,
 				CreatedAt: time.Now().UTC(),
 				CreatedBy: conf.Admin,
-			}); err != nil {
-				if err != kes.ErrKeyExists {
-					return err
-				}
+			})
+			if errors.Is(err, kes.ErrKeyExists) {
+				// A reserved name alone is not evidence of a usable key.
+				_, err = state.Keys.Current(op, k.Name)
+			}
+			cancel()
+			if err != nil {
+				return err
 			}
 		}
 	}
@@ -526,18 +533,10 @@ func (s *Server) status(resp *api.Response, req *api.Request) {
 		return
 	}
 
-	var (
-		latency     time.Duration
-		unreachable = true
-	)
 	state, err := s.state.Load().Keys.Status(req.Context())
-	if err == nil {
-		unreachable = false
-		latency = state.Latency.Round(time.Millisecond)
-
-		if latency == 0 { // Make sure we actually send a latency even if the key store respond time is < 1ms.
-			latency = 1 * time.Millisecond
-		}
+	_, unreachable := keystore.IsUnreachable(err)
+	if err != nil {
+		state.Latency = 0
 	}
 
 	var memStats runtime.MemStats
@@ -554,7 +553,8 @@ func (s *Server) status(resp *api.Response, req *api.Request) {
 		HeapAlloc:  memStats.HeapAlloc,
 		StackAlloc: memStats.StackSys,
 
-		KeyStoreLatency:     latency.Milliseconds(),
+		KeyStoreLatency:     state.Latency.Nanoseconds(),
+		KeyStoreUnavailable: err != nil,
 		KeyStoreUnreachable: unreachable,
 	})
 }
@@ -619,13 +619,7 @@ func (s *Server) createKey(resp *api.Response, req *api.Request) {
 		return
 	}
 
-	const StatusOK = http.StatusOK
-	s.state.Load().Audit.Log(
-		fmt.Sprintf("secret key '%s' created", req.Resource),
-		StatusOK,
-		req,
-	)
-	resp.Reply(StatusOK)
+	resp.Reply(http.StatusOK)
 }
 
 func (s *Server) importKey(resp *api.Response, req *api.Request) {
@@ -694,13 +688,7 @@ func (s *Server) importKey(resp *api.Response, req *api.Request) {
 		return
 	}
 
-	const StatusOK = http.StatusOK
-	s.state.Load().Audit.Log(
-		fmt.Sprintf("secret key '%s' created", req.Resource),
-		StatusOK,
-		req,
-	)
-	resp.Reply(StatusOK)
+	resp.Reply(http.StatusOK)
 }
 
 func (s *Server) describeKey(resp *api.Response, req *api.Request) {
@@ -780,12 +768,6 @@ func (s *Server) deleteKey(resp *api.Response, req *api.Request) {
 		return
 	}
 
-	const StatusOK = http.StatusOK
-	s.state.Load().Audit.Log(
-		fmt.Sprintf("secret key '%s' deleted", req.Resource),
-		StatusOK,
-		req,
-	)
 	resp.Reply(http.StatusOK)
 }
 
@@ -1165,24 +1147,10 @@ func (s *Server) selfDescribeIdentity(resp *api.Response, req *api.Request) {
 
 func (s *Server) logError(resp *api.Response, req *api.Request) {
 	resp.Header().Set(headers.ContentType, headers.ContentTypeJSONLines)
-	resp.WriteHeader(http.StatusOK)
-
-	w := api.NewLogWriter(resp.ResponseWriter)
-	errLog := s.state.Load().LogHandler
-	errLog.out.Add(w)
-	defer errLog.out.Remove(w)
-
-	<-req.Context().Done()
+	s.state.Load().LogHandler.out.Stream(req.Context(), resp.ResponseWriter, true)
 }
 
 func (s *Server) logAudit(resp *api.Response, req *api.Request) {
 	resp.Header().Set(headers.ContentType, headers.ContentTypeJSONLines)
-	resp.WriteHeader(http.StatusOK)
-
-	w := https.FlushOnWrite(resp.ResponseWriter)
-	auditLog := s.state.Load().Audit
-	auditLog.out.Add(w)
-	defer auditLog.out.Remove(w)
-
-	<-req.Context().Done()
+	s.state.Load().Audit.out.Stream(req.Context(), resp.ResponseWriter, false)
 }

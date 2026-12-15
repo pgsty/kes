@@ -121,6 +121,12 @@ func statusCmd(args []string) {
 	}
 
 	fmt.Println(dotStyle.Render("●"), endpointStyle.Render(strings.TrimPrefix(client.Endpoints[0], "https://")))
+	switch {
+	case !status.KeyStoreReachable:
+		fmt.Println("  Key store unreachable")
+	case !status.KeystoreAvailable:
+		fmt.Println("  Key store unavailable")
+	}
 	if !shortFlag {
 		fmt.Println(
 			faint.Render(fmt.Sprintf("  %-8s", "Version")),

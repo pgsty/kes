@@ -5,7 +5,6 @@
 package metric
 
 import (
-	"net/http"
 	"runtime"
 	"strconv"
 	"time"
@@ -172,183 +171,28 @@ func (m *Metrics) EncodeTo(encoder expfmt.Encoder) error {
 	return nil
 }
 
-// Count returns a HandlerFunc that wraps h and counts the
-// how many requests succeeded (HTTP 200 OK) and how many
-// failed.
-//
-// Count distinguishes requests that fail with some sort of
-// well-defined error (HTTP 4xx) and requests that fail due
-// to some internal error (HTTP 5xx).
-func (m *Metrics) Count(h api.Handler) api.Handler {
+// Measure records the latency and final HTTP status of one API operation.
+func (m *Metrics) Measure(h api.HandlerFunc) api.Handler {
 	return api.HandlerFunc(func(resp *api.Response, req *api.Request) {
+		start := time.Now()
 		m.requestActive.Inc()
 		defer m.requestActive.Dec()
-
-		rw := &countResponseWriter{
-			ResponseWriter: resp.ResponseWriter,
-			succeeded:      m.requestSucceeded,
-			errored:        m.requestErrored,
-			failed:         m.requestFailed,
+		h(resp, req)
+		m.requestLatency.Observe(time.Since(start).Seconds())
+		status := resp.Status()
+		switch {
+		case status >= 500:
+			m.requestFailed.WithLabelValues(strconv.Itoa(status)).Inc()
+		case status >= 400:
+			m.requestErrored.WithLabelValues(strconv.Itoa(status)).Inc()
+		default:
+			m.requestSucceeded.WithLabelValues(strconv.Itoa(status)).Inc()
 		}
-		defer rw.updateMetrics()
-		resp.ResponseWriter = rw
-		h.ServeAPI(resp, req)
 	})
 }
 
-// Latency returns a HandlerFunc that wraps h and measures the
-// internal request-response latency.
-//
-// The internal request-response latency is the time the
-// application takes to generate and send a response after
-// receiving a request. It basically shows how many request
-// the application can handle.
-func (m *Metrics) Latency(h api.Handler) api.Handler {
-	return api.HandlerFunc(func(resp *api.Response, req *api.Request) {
-		rw := &latencyResponseWriter{
-			ResponseWriter: resp.ResponseWriter,
-			start:          time.Now(),
-			histogram:      m.requestLatency,
-		}
-		defer rw.updateMetrics()
-		resp.ResponseWriter = rw
-		h.ServeAPI(resp, req)
-	})
-}
+// ErrorEvent counts one error log record regardless of subscriber count.
+func (m *Metrics) ErrorEvent() { m.errorLogEvents.Inc() }
 
-// ErrorEventCounter returns an io.Writer that increments
-// the error event log counter on each write call.
-//
-// The returned io.Writer never returns an error on writes.
-func (m *Metrics) ErrorEventCounter(h api.Handler) api.Handler {
-	return api.HandlerFunc(func(resp *api.Response, req *api.Request) {
-		resp.ResponseWriter = &eventCounterWriter{
-			ResponseWriter: resp.ResponseWriter,
-			metric:         m.errorLogEvents,
-		}
-		h.ServeAPI(resp, req)
-	})
-}
-
-// AuditEventCounter returns an io.Writer that increments
-// the audit event log counter on each write call.
-//
-// The returned http.ResponseWriter never returns an error on writes.
-func (m *Metrics) AuditEventCounter(h api.Handler) api.Handler {
-	return api.HandlerFunc(func(resp *api.Response, req *api.Request) {
-		resp.ResponseWriter = &eventCounterWriter{
-			ResponseWriter: resp.ResponseWriter,
-			metric:         m.auditLogEvents,
-		}
-		h.ServeAPI(resp, req)
-	})
-}
-
-type eventCounterWriter struct {
-	http.ResponseWriter
-	metric prometheus.Counter
-}
-
-var (
-	_ http.ResponseWriter = (*eventCounterWriter)(nil)
-	_ http.Flusher        = (*eventCounterWriter)(nil)
-)
-
-func (w *eventCounterWriter) Write(p []byte) (int, error) {
-	w.metric.Inc()
-	return len(p), nil
-}
-
-// Flush sends any buffered data to the client.
-//
-// This method will be called by http.ResponseController.
-func (w *eventCounterWriter) Flush() {
-	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
-		flusher.Flush()
-	}
-}
-
-// latencyResponseWriter is an http.ResponseWriter that
-// measures the internal request-response latency.
-type latencyResponseWriter struct {
-	http.ResponseWriter
-
-	start     time.Time            // The point in time when the request was received
-	histogram prometheus.Histogram // The latency histogram
-}
-
-var (
-	_ http.ResponseWriter = (*latencyResponseWriter)(nil)
-	_ http.Flusher        = (*latencyResponseWriter)(nil)
-)
-
-// Updates metric request-response latency.
-func (w *latencyResponseWriter) updateMetrics() {
-	w.histogram.Observe(time.Since(w.start).Seconds())
-}
-
-// Flush sends any buffered data to the client.
-//
-// This method will be called by http.ResponseController.
-func (w *latencyResponseWriter) Flush() {
-	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
-		flusher.Flush()
-	}
-}
-
-// countResponseWriter is an http.ResponseWriter that
-// counts the number of requests partition by requests
-// that:
-//   - Succeeded (HTTP 200 OK)
-//   - Errored   (HTTP 4xx)
-//   - Failed    (HTTP 5xx)
-type countResponseWriter struct {
-	http.ResponseWriter
-
-	succeeded *prometheus.CounterVec
-	errored   *prometheus.CounterVec
-	failed    *prometheus.CounterVec
-
-	// HTTP status code set by WriteHeader
-	status int
-}
-
-var (
-	_ http.ResponseWriter = (*countResponseWriter)(nil)
-	_ http.Flusher        = (*countResponseWriter)(nil)
-)
-
-func (w *countResponseWriter) WriteHeader(status int) {
-	w.ResponseWriter.WriteHeader(status)
-	w.status = status
-}
-
-// Updates metrics count partitioned by response status code.
-// Must be called when response is done.
-func (w *countResponseWriter) updateMetrics() {
-	switch {
-	case w.status >= 200 && w.status < 300:
-		w.succeeded.WithLabelValues(strconv.Itoa(w.status)).Inc()
-	case w.status >= 400 && w.status < 500:
-		w.errored.WithLabelValues(strconv.Itoa(w.status)).Inc()
-	case w.status >= 500 && w.status < 600:
-		w.failed.WithLabelValues(strconv.Itoa(w.status)).Inc()
-	default:
-		// We panic to signal that the server returned a status code
-		// that is not tracked. If, in the future, the application
-		// returns a new (kind of) status code it should be collected
-		// as well.
-		// Otherwise, we would silently ignore new status codes and the
-		// metrics would be incomplete.
-		panic("metrics: unexpected response status code " + strconv.Itoa(w.status))
-	}
-}
-
-// Flush sends any buffered data to the client.
-//
-// This method will be called by http.ResponseController.
-func (w *countResponseWriter) Flush() {
-	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
-		flusher.Flush()
-	}
-}
+// AuditEvent counts one audit record regardless of subscriber count.
+func (m *Metrics) AuditEvent() { m.auditLogEvents.Inc() }

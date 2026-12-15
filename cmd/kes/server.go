@@ -248,6 +248,7 @@ func startServer(addrFlag, configFlag string) error {
 
 				closer, err := srv.Update(config)
 				if err != nil {
+					_ = config.Keys.Close()
 					fmt.Fprintf(os.Stderr, "Failed to update server configuration: %v\n", err)
 					continue
 				}
@@ -401,7 +402,7 @@ func configureCache(c *kes.CacheConfig) *kes.CacheConfig {
 		c.Expiry = 5 * time.Minute
 	}
 	if c.ExpiryUnused == 0 {
-		c.Expiry = 30 * time.Second
+		c.ExpiryUnused = 30 * time.Second
 	}
 	return c
 }
