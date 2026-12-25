@@ -12,8 +12,8 @@ All four workflows run on pull requests and pushes to `main`:
 - **Go**: branding and attribution checks, build, vet, lint, and unit tests
   on Linux, macOS and Windows.
 - **VulnCheck**: reachable Go vulnerabilities; also runs weekly.
-- **KMS Compatibility**: OpenBao KV v2 and released SILO 20261207, 20261018, 20260916
-  and 20260903 servers, including reading objects written through the last
+- **KMS Compatibility**: OpenBao KV v2 and released SILO 20261216, 20261207,
+  20261018, 20260916 and 20260903 servers, including reading objects written through the last
   PGSTY KES release after an upgrade. The baseline archive and checksum manifest
   are verified against their GitHub build attestations before use.
   A separate Moto Secrets Manager job checks AWS SDK v1/v2 upgrades and rollback.
