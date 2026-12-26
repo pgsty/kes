@@ -24,9 +24,15 @@
 > [!IMPORTANT]
 > **PGSTY KES** 是面向 SILO 生态、在 [`pgsty/kes`](https://github.com/pgsty/kes) 独立维护的开源 [MinIO KES](https://github.com/minio/kes) 社区分支。本项目与 MinIO, Inc. 不存在隶属、背书或赞助关系；文中使用 “MinIO” 仅用于说明上游项目、原作者及兼容性标识。
 
-## 版本 20261216000000
+## 版本 20261226000000
 
-PGSTY KES `RELEASE.2026-12-16T00-00-00Z` 的软件包版本为 `20261216000000.0.0`，使用 Go 1.27.5 构建。请从 [GitHub Release](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-12-16T00-00-00Z) 获取安装包和校验文件，升级前阅读[迁移与回退说明](https://silo.pgsty.com/zh/release/kes/20261216/#upgrade)。
+PGSTY KES `RELEASE.2026-12-26T00-00-00Z` 的软件包版本为 `20261226000000.0.0`，使用 Go 1.27.5 构建。请从 [GitHub Release](https://github.com/pgsty/kes/releases/tag/RELEASE.2026-12-26T00-00-00Z) 获取安装包和校验文件，升级前阅读[迁移与回退说明](https://silo.pgsty.com/zh/release/kes/20261226/#upgrade)。
+
+本版更新 AWS 和 Google 密钥存储客户端，以及 gRPC 和 Prometheus 依赖。保留后端、历史密钥、证书、配置与旧程序。升级后分别回读升级前后写入的加密对象，回退后再次核对。
+
+<a id="版本-20261216000000"></a>
+
+[20261216 迁移注意事项](https://silo.pgsty.com/zh/release/kes/20261216/#upgrade)仍然适用。
 
 - OpenBao 和 Vault 的 Transit 包装密钥轮换后可以继续创建和读取密钥。请保留历史包装版本，KV v2 仍读取原密钥的第一个版本。请在所有 KES 节点升级并结束回退窗口后再轮换 Transit。旧版 20261207070000 无法读取由 Transit v2 及以后版本包装的记录。
 - 密钥清单跨页保留原始过滤条件，JSON 空列表返回数组。状态与审计耗时统一按纳秒输出，与 Go SDK 一致。
@@ -105,8 +111,8 @@ DEK 响应包含用于加密数据的明文密钥，以及应与数据一起保�
 例如，下载并校验 Linux amd64 压缩包：
 
 ```bash
-tag=RELEASE.2026-12-16T00-00-00Z
-version=20261216000000.0.0
+tag=RELEASE.2026-12-26T00-00-00Z
+version=20261226000000.0.0
 archive="kes_${version}_linux_amd64.tar.gz"
 base="https://github.com/pgsty/kes/releases/download/${tag}"
 curl -fLO "${base}/${archive}"
@@ -119,10 +125,10 @@ tar -xzf "${archive}" kes
 使用容器部署时，固定版本标签：
 
 ```bash
-docker run --rm pgsty/kes:RELEASE.2026-12-16T00-00-00Z --version
+docker run --rm pgsty/kes:RELEASE.2026-12-26T00-00-00Z --version
 docker run -d --name kes -p 7373:7373 \
   -v "$PWD/config:/etc/kes:ro" \
-  pgsty/kes:RELEASE.2026-12-16T00-00-00Z \
+  pgsty/kes:RELEASE.2026-12-26T00-00-00Z \
   server --config /etc/kes/server-config.yaml
 ```
 
